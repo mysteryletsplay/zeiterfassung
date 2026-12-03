@@ -1,4 +1,5 @@
--- Rechte des eingeschränkten App-Kontos (nach Restore erneut anwenden)
+-- Rechte des eingeschränkten App-Kontos. Nur für scripts/restore.sh (nach einem Restore erneut anwenden).
+-- Liegt bewusst NICHT in deploy/postgres/: dort würde Postgres es beim ersten Start ausführen, bevor es Tabellen gibt.
 GRANT USAGE ON SCHEMA public TO zeit_app;
 GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO zeit_app;
 GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO zeit_app;

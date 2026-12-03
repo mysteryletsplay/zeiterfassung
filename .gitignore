@@ -8,3 +8,4 @@ data/
 certs/*.pem
 backup.key
 ca/
+.coverage

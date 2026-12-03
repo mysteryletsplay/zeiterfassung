@@ -9,7 +9,7 @@ from sqlalchemy import select
 
 from app import ad, mailer, setup, sysconfig
 from app.models import AuditLog, SystemSetting, User
-from conftest import PASSWORD, Browser
+from conftest import Browser
 from test_system import login, settings_form
 
 GOOD = {"first_name": "Ida", "last_name": "Admin", "email": "it@firma.example", "username": "it.admin",
