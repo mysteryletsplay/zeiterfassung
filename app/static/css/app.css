@@ -173,3 +173,7 @@ table.calendar { table-layout: fixed; min-width: 900px; }
 table.calendar th.cal-name { width: 11rem; }
 table.calendar td.cal-name { overflow: hidden; text-overflow: ellipsis; }
 .upcoming { list-style: none; padding: 0; margin: .75rem 0 0; } .upcoming li { padding: .2rem 0; }
+.spaced { margin-top: 1.5rem; }
+.check-list { list-style: none; padding: 0; margin: 0; columns: 2 280px; }
+.check-list li { padding: .2rem 0; break-inside: avoid; }
+label.check-inline { display: inline-flex; align-items: center; gap: .4rem; color: var(--text); font-size: .9rem; margin: 0; }

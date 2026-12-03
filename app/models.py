@@ -284,3 +284,39 @@ class AbsenceDocument(Base):
     uploaded_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class CorrectionRequest(Base):
+    """Antrag eines Mitarbeiters, einen Stempel nachzutragen (add) oder zu stornieren (void).
+
+    Wird erst durch die Genehmigung eines Vorgesetzten (bzw. Personal/Admin) wirksam; dann
+    entsteht eine normale Korrektur (TimeEvent source='correction' bzw. Stornierung).
+    """
+
+    __tablename__ = "correction_requests"
+    __table_args__ = (
+        CheckConstraint("action IN ('add', 'void')", name="ck_corr_action"),
+        CheckConstraint(f"status IN {ABSENCE_STATUS}", name="ck_corr_status"),
+        CheckConstraint(f"kind IS NULL OR kind IN {EVENT_KINDS}", name="ck_corr_kind"),
+        CheckConstraint("(action = 'add' AND kind IS NOT NULL AND ts IS NOT NULL) OR "
+                        "(action = 'void' AND event_id IS NOT NULL)", name="ck_corr_fields"),
+        Index("ix_corr_user_status", "user_id", "status"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"))
+    action: Mapped[str] = mapped_column(String(8))
+    day: Mapped[date] = mapped_column(Date)
+    kind: Mapped[str | None] = mapped_column(String(20))
+    ts: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    event_id: Mapped[int | None] = mapped_column(ForeignKey("time_events.id"))
+    reason: Mapped[str] = mapped_column(Text)
+    status: Mapped[str] = mapped_column(String(16), default="requested")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    decided_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"))
+    decided_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    decision_note: Mapped[str | None] = mapped_column(Text)
+    result_event_id: Mapped[int | None] = mapped_column(ForeignKey("time_events.id"))
+
+    user: Mapped[User] = relationship(foreign_keys=[user_id])
+    event: Mapped[TimeEvent | None] = relationship(foreign_keys=[event_id])

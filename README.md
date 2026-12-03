@@ -2,7 +2,7 @@
 
 Webbasierte Zeiterfassung für den Betrieb auf dem eigenen Server. Mitarbeiter stempeln im Browser (PC oder Handy), beantragen Urlaub und melden sich krank. Vorgesetzte genehmigen und sehen ihr Team, die Personalabteilung verwaltet Abwesenheiten und Atteste, die Verwaltung pflegt Mitarbeiter und exportiert Monatsnachweise.
 
-## Stand: Phase 2
+## Stand: Phase 3
 
 | Bereich | Enthalten |
 |---|---|
@@ -18,6 +18,10 @@ Webbasierte Zeiterfassung für den Betrieb auf dem eigenen Server. Mitarbeiter s
 | Krankmeldung | Ohne Genehmigung. Vorgesetzte und Personal bekommen eine E-Mail (nur Zeitraum). **Attest-Upload** (PDF/JPG/PNG), verschlüsselt, **nur Personal kann es öffnen**, automatische Löschung nach Frist. |
 | Urlaubskonto | Anspruch, Resturlaub Vorjahr (verfällt am 31.03., einstellbar), genommen/geplant/beantragt, verfügbar. Anträge über das Guthaben werden abgelehnt. Wochenenden, Feiertage und Krankheitstage im Urlaub (§ 9 BUrlG) zählen nicht. |
 | Team-Kalender | Monatsansicht. Kollegen der Abteilung sehen nur „abwesend“, Vorgesetzte und Personal sehen die Art. |
+| Korrekturanträge | Stempel vergessen oder falsch? Der Mitarbeiter beantragt auf der Tagesseite „Nachtragen“ oder „Stornieren“ (mit Grund, bis 90 Tage zurück). Vorgesetzte bekommen eine E-Mail und genehmigen unter „Anträge“ – erst dann ändert sich die Zeit. |
+| Excel-Import | Übernimmt aus der bisherigen Zeitsaldo-Excel je Mitarbeiter Saldo zum Monatsende, Resturlaub, Arbeitszeitmodell und Abwesenheiten (u/k/g/s/e) – mit Vorschau. |
+| Freie Tage | Betrieblich freie Tage (z. B. 24.12./31.12.) zusätzlich zu den gesetzlichen Feiertagen. |
+| Auswertung | Jahresübersicht je Mitarbeiter: Ist/Soll, Saldo, Urlaub, Gleitzeittage, Krankheitstage (nur Personal/Admin), Hinweise nach ArbZG. Als Seite und Excel. Vorgesetzte sehen ihr Team. |
 | Export | Monatsnachweis je Mitarbeiter als Excel und CSV (mit Abwesenheiten), Monatsübersicht aller Mitarbeiter als Excel inkl. Urlaubs-, Krankheits- und Gleitzeittagen. |
 | Protokoll | Jede Aktion (Login, Stempel, Korrektur, Export, Änderung) im manipulationssicheren Protokoll. |
 | Zwei-Faktor | FIDO2-Sicherheitsschlüssel (YubiKey) – **Pflicht für alle**, genau ein Schlüssel pro Person. |
@@ -114,6 +118,8 @@ Voraussetzung ist ein Linux-Server, z. B. eine VM mit Ubuntu 24.04 LTS, 2 CPU, 4
 
 7. **Mitarbeiter anlegen:** Admin → Mitarbeiter → „Neuer Mitarbeiter“. Startwerte aus der bisherigen Excel eintragen: Saldo zum Stichtag und Resturlaub. Vorgesetzte zuordnen, mehrere sind möglich. Die Personalabteilung bekommt die Rolle **Personal**.
 
+   **Am einfachsten über den Excel-Import:** Auswertung → Excel-Import, die bisherige Zeitsaldo-Datei des Mitarbeiters hochladen, Stichtag wählen (z. B. „Ende November“), Vorschau prüfen, übernehmen. Der Mitarbeiter muss vorher angelegt sein; zugeordnet wird über Personalnummer oder Namen.
+
    **Resturlaub zum Start** = alle Urlaubstage, die im Startjahr ab dem Stichtag noch zur Verfügung stehen (Rest aus dem Vorjahr plus Rest aus dem laufenden Jahr). Ab dem Folgejahr rechnet das System selbst: Jahresanspruch plus übrig gebliebene Tage. Im Eintritts- und Austrittsjahr wird der Anspruch anteilig gerechnet (1/12 je vollem Monat, § 5 BUrlG).
 
 8. **`ATTEST_KEY` sichern:** Den Schlüssel zusätzlich zum `backup.key` im Passwort-Tresor ablegen. Ohne ihn sind gespeicherte Atteste nicht mehr lesbar, auch nicht aus einem Backup.
@@ -165,14 +171,14 @@ pip install -r requirements-dev.txt
 alembic upgrade head
 python -m scripts.demo_data              # Demo-Daten (nur Testsystem!)
 COOKIE_SECURE=false uvicorn app.main:app --reload
-pytest                                   # 87 Tests: Rechenkern, Sicherheit, FIDO2, Rechte, Export, Abwesenheiten
+pytest                                   # 99 Tests: Rechenkern, Sicherheit, FIDO2, Rechte, Export, Abwesenheiten, Korrekturen, Import
 ```
 
 ## Fahrplan
 
 - **Phase 2 – Abwesenheiten:** ✅ erledigt (siehe Tabelle oben und „Abwesenheiten“ unten)
-- **Phase 3:** Korrekturanträge durch Mitarbeiter, Excel-Import der bisherigen Zeitsaldo-Dateien, weitere Auswertungen.
-- **Phase 4:** optional ein Stempel-Terminal mit RFID.
+- **Phase 3 – Korrekturanträge, Excel-Import, Auswertungen:** ✅ erledigt (siehe „Excel-Import“ unten)
+- **Phase 4 (optional):** Stempel-Terminal mit RFID, Monatsabschluss (Sperren abgeschlossener Monate), Zeiten pro Projekt/Ticket.
 - **Zum Schluss:** Anmeldung über Active Directory (siehe unten).
 
 ### Abwesenheiten – wer darf was?
@@ -223,6 +229,14 @@ Atteste sind Gesundheitsdaten (Art. 9 DSGVO) und werden deshalb besonders gesch�
 **Voreinstellung:** Löschung **12 Monate** nach Ende der Krankheit. Nehmt ihr am U1-Verfahren teil, ist eine längere Frist sinnvoll. Die endgültige Frist bitte mit eurem Datenschutzbeauftragten bzw. Steuerberater festlegen und in der `.env` eintragen. Sie steht auch im Verarbeitungsverzeichnis.
 - Hinweis: Bei gesetzlich Versicherten ruft der Arbeitgeber die AU seit 2023 elektronisch bei der Krankenkasse ab (eAU). Der Upload ist vor allem für Privatversicherte, Kind-krank-Bescheinigungen oder ärztliche Atteste gedacht.
 
+### Excel-Import – was genau passiert
+
+- Gelesen wird die bisherige Vorlage „Zeitsaldo“: ein Blatt je Monat (auch ausgeblendete) und das Blatt „Urlaub JJJJ“. Die Datei wird nur im Arbeitsspeicher gelesen, nicht gespeichert (max. 3 MB, Schutz gegen manipulierte Dateien).
+- Der Saldo wird **wie in der Excel** nachgerechnet: Ein Tag zählt erst mit eingetragener Pause, „g“ zählt 0 Stunden gegen das Soll, u/k/f/e/s zählen weder Ist noch Soll, ein von Hand überschriebener „Übertrag Vormonat“ wird berücksichtigt. Die Vorschau zeigt je Monat den nachgerechneten Saldo und den Wert, den Excel zuletzt angezeigt hat; Abweichungen sind rot markiert.
+- Übernommen werden: „Zeiterfassung zählt ab“ (Tag nach dem Stichtag), Start-Saldo, Resturlaub (Anspruch + Übertrag laut Urlaubsblatt minus „u“-Tage bis zum Stichtag), Urlaubstage pro Jahr, Arbeitszeitmodell (Mo–Fr) und die Abwesenheiten als genehmigte Einträge. Alle Werte lassen sich in der Vorschau ändern.
+- **Nicht** übernommen werden die einzelnen Kommen/Gehen-Zeiten der Vergangenheit (die Excel kennt keine Pausenzeitpunkte). Die Excel-Dateien deshalb als Nachweis aufbewahren.
+- „f“ an Tagen, die kein gesetzlicher Feiertag sind (z. B. 24.12./31.12.), wird als Hinweis angezeigt. Sind diese Tage bei euch frei, unter **Auswertung → Freie Tage** eintragen.
+
 ### Noch offene Entscheidungen (als Einstellung vorhanden)
 
 | Thema | Stand |
@@ -230,6 +244,7 @@ Atteste sind Gesundheitsdaten (Art. 9 DSGVO) und werden deshalb besonders gesch�
 | Überstunden verfallen zum Jahresende? | **Noch offen.** Schalter `OVERTIME_EXPIRES_YEAR_END`, Standard: kein Verfall. Ein Verfall sollte im Arbeitsvertrag bzw. in einer Betriebsvereinbarung geregelt sein. |
 | Resturlaub verfällt zum 31.03.? | Vorläufig **ja** (`VACATION_CARRYOVER_UNTIL=03-31`). Achtung: Nach der Rechtsprechung (BAG 2019) verfällt Urlaub nur, wenn der Arbeitgeber rechtzeitig darauf hingewiesen hat. Das Programm zeigt den drohenden Verfall auf dem Dashboard an; den formalen Hinweis bitte zusätzlich schriftlich geben. |
 | Halbe Urlaubstage | Vorläufig **ja** (`ALLOW_HALF_DAYS=true`) |
+| 24.12. und 31.12. | In der bisherigen Excel als „f“ eingetragen, gesetzlich aber Arbeitstage. Wenn sie frei sind: unter „Freie Tage“ eintragen. Halbe freie Tage gibt es dort nicht – sind sie nur halbtags frei, als halben Urlaubs- oder Gleitzeittag erfassen. |
 | Mailserver | Wird später von Hand eingetragen (siehe „E-Mail-Benachrichtigungen“) |
 
 ## Active Directory (zum Schluss)

@@ -1,0 +1,96 @@
+{% extends "base.html" %}
+{% block title %}Excel-Import{% endblock %}
+{% block content %}
+{% if step == 'upload' %}
+<div class="card">
+  <h1>Excel-Import (Zeitsaldo-Vorlage)</h1>
+  <p>Übernimmt aus der bisherigen Excel-Datei eines Mitarbeiters den <strong>Überstunden-Saldo</strong> zum Monatsende, den <strong>Resturlaub</strong>, das <strong>Arbeitszeitmodell</strong> und die eingetragenen <strong>Abwesenheiten</strong> (u, k, g, s, e). Vor dem Speichern siehst du eine Vorschau.</p>
+  {% if error %}<div class="alert alert-error">{{ error }}</div>{% endif %}
+  <form method="post" action="/admin/import/vorschau" enctype="multipart/form-data" class="form-grid">
+    <input type="hidden" name="csrf_token" value="{{ csrf }}">
+    <div><label for="file">Excel-Datei (.xlsx, eine Datei pro Mitarbeiter)</label><input id="file" name="file" type="file" accept=".xlsx" required></div>
+    <div><label for="stichtag">Excel gilt bis Ende</label>
+      <select id="stichtag" name="stichtag"><option value="0">automatisch (letzter abgeschlossener Monat)</option>
+        {% for n in months %}<option value="{{ loop.index }}">{{ n }}</option>{% endfor %}</select></div>
+    <div><button class="btn-primary" type="submit">Vorschau</button></div>
+  </form>
+  <p class="small muted">Die Datei wird nur gelesen und nicht gespeichert. Ab dem Tag nach dem Stichtag rechnet die Zeiterfassung selbst.</p>
+  <p><a href="/admin/freie-tage">Betriebliche freie Tage (z. B. 24.12./31.12.) verwalten ›</a></p>
+</div>
+
+{% elif step == 'preview' %}
+<div class="card">
+  <h1>Vorschau: {{ filename }}</h1>
+  <div class="muted">Name in der Datei: {{ pf.name or '–' }} · Personalnummer: {{ pf.personnel_no or '–' }} · Jahr {{ pf.year }}</div>
+  {% if pf.warnings %}<div class="alert alert-error"><ul>{% for w in pf.warnings %}<li>{{ w }}</li>{% endfor %}</ul>
+    <p class="small">Gibt es betrieblich freie Tage, bitte unter <a href="/admin/freie-tage?jahr={{ pf.year }}">Freie Tage</a> eintragen.</p></div>{% endif %}
+  <div class="table-wrap">
+  <table class="small">
+    <thead><tr><th>Monat</th><th class="num">Übertrag (von Hand)</th><th class="num">Ist − Soll</th><th class="num">Saldo Monatsende</th><th class="num">laut Excel</th></tr></thead>
+    <tbody>
+    {% for x in months %}
+      <tr class="{{ 'today' if x.m == stichtag }}"><td>{{ x.name }}{% if x.m == stichtag %} <span class="badge badge-working">Stichtag</span>{% endif %}</td>
+        <td class="num">{{ x.md.carry_override|hm_signed if x.md.carry_override is not none else '' }}</td>
+        <td class="num">{{ x.md.diff|hm_signed }}</td>
+        <td class="num">{{ x.end|hm_signed }}</td>
+        <td class="num {{ 'neg' if x.md.cached_saldo is not none and x.md.cached_saldo != x.end }}">{{ x.md.cached_saldo|hm_signed if x.md.cached_saldo is not none else '' }}</td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  </div>
+  <p class="small muted">„Saldo Monatsende“ ist nachgerechnet wie in der Vorlage. Weicht er vom Excel-Wert ab (rot), bitte prüfen.</p>
+</div>
+
+<form method="post" action="/admin/import/uebernehmen">
+<input type="hidden" name="csrf_token" value="{{ csrf }}">
+<input type="hidden" name="filename" value="{{ filename }}">
+<div class="card">
+  <h2>Übernehmen</h2>
+  <div class="form-grid">
+    <div><label for="user_id">Mitarbeiter</label>
+      <select id="user_id" name="user_id" required><option value="">– bitte wählen –</option>
+        {% for u in users %}<option value="{{ u.id }}" {{ 'selected' if match and match.id == u.id }}>{{ u.last_name }}, {{ u.first_name }} ({{ u.personnel_no }})</option>{% endfor %}</select>
+      {% if not match %}<p class="small neg">Kein Mitarbeiter mit diesem Namen/dieser Personalnummer gefunden – bitte auswählen oder zuerst anlegen.</p>{% endif %}</div>
+    <div><label for="start_date">Zeiterfassung zählt ab</label><input id="start_date" name="start_date" type="date" value="{{ prop.start_date.isoformat() }}" required></div>
+    <div><label for="opening_balance">Start-Saldo (H:MM)</label><input id="opening_balance" name="opening_balance" value="{{ prop.opening_balance|hm_signed }}" required></div>
+    <div><label for="opening_vacation">Resturlaub zum Start (Tage)</label><input id="opening_vacation" name="opening_vacation" value="{{ prop.opening_vacation|days if prop.opening_vacation is not none else '' }}" inputmode="decimal" required>
+      <p class="small muted">{% if prop.opening_vacation is none %}Im Blatt „Urlaub“ steht kein Anspruch – bitte von Hand eintragen. {% endif %}Laut Monatsblättern bis zum Stichtag genommen: {{ prop.used_vacation|days }} Tage.</p></div>
+    <div><label for="vacation_per_year">Urlaubstage pro Jahr (leer = unverändert)</label><input id="vacation_per_year" name="vacation_per_year" value="{{ prop.vacation_per_year|days if prop.vacation_per_year is not none else '' }}" inputmode="decimal"></div>
+  </div>
+  <fieldset>
+    <legend><label class="check-inline"><input type="checkbox" name="apply_schedule" checked> Arbeitszeitmodell aus der Excel übernehmen (ab Stichtag)</label></legend>
+    <div class="sched-grid">
+      {% for i in range(7) %}<div><label for="s{{ i }}">{{ WEEKDAYS[i] }}</label><input id="s{{ i }}" name="s{{ i }}" value="{{ pf.schedule[i]|hm }}"></div>{% endfor %}
+    </div>
+  </fieldset>
+  <fieldset>
+    <legend>Abwesenheiten aus der Excel ({{ absences|length }})</legend>
+    {% if absences %}
+    <ul class="check-list">
+      {% for k, a, b in absences %}
+      <li><label class="check-inline"><input type="checkbox" name="abs" value="{{ k }}|{{ a.isoformat() }}|{{ b.isoformat() }}" checked>
+        <span class="badge cal-{{ k }}">{{ kind_labels[k] }}</span> {{ a.strftime('%d.%m.%Y') }}{% if b != a %} – {{ b.strftime('%d.%m.%Y') }}{% endif %}</label></li>
+      {% endfor %}
+    </ul>
+    <p class="small muted">Werden als genehmigt eingetragen (Vermerk „Import aus Excel“). Überschneidungen mit vorhandenen Einträgen werden übersprungen. Feiertage (f) kommen automatisch.</p>
+    {% else %}<p class="muted small">Keine.</p>{% endif %}
+  </fieldset>
+  <div class="actions"><button class="btn-primary" type="submit">Übernehmen</button><a class="btn" href="/admin/import">Abbrechen</a></div>
+</div>
+</form>
+
+{% else %}
+<div class="card">
+  <h1>Import übernommen</h1>
+  <p>{{ user.full_name }}: Zeiterfassung zählt ab {{ summary.start_date }}, Start-Saldo {{ summary.opening_balance_minutes|hm_signed }}, Resturlaub {{ summary.opening_vacation_days }} Tage.
+    {% if summary.schedule_changed %}Arbeitszeitmodell angepasst.{% endif %}
+    {{ summary.absences_created }} Abwesenheit(en) eingetragen.</p>
+  {% if summary.absences_skipped %}<div class="alert alert-error">Übersprungen (Überschneidung): {{ summary.absences_skipped|join(', ') }}</div>{% endif %}
+  <div class="row">
+    <a class="btn-primary btn" href="/mitarbeiter/{{ user.id }}/monat">Monat ansehen</a>
+    <a class="btn" href="/mitarbeiter/{{ user.id }}/abwesenheiten">Abwesenheiten</a>
+    <a class="btn" href="/admin/import">Nächste Datei</a>
+  </div>
+</div>
+{% endif %}
+{% endblock %}

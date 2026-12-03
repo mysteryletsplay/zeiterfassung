@@ -1,0 +1,36 @@
+{% extends "base.html" %}
+{% block title %}Freie Tage {{ year }}{% endblock %}
+{% block content %}
+<div class="card">
+  <div class="row spread">
+    <h1>Betrieblich freie Tage {{ year }}</h1>
+    <div class="row">
+      <a class="btn" href="/admin/freie-tage?jahr={{ year - 1 }}">‹ {{ year - 1 }}</a>
+      <a class="btn" href="/admin/freie-tage?jahr={{ year + 1 }}">{{ year + 1 }} ›</a>
+    </div>
+  </div>
+  <p class="small muted">Zusätzlich zu den gesetzlichen Feiertagen. An diesen Tagen ist das Soll für alle 0 (wie an einem Feiertag). Beispiel: 24.12. und 31.12.</p>
+  {% if days %}
+  <table class="small">
+    <thead><tr><th>Datum</th><th>Bezeichnung</th><th></th></tr></thead>
+    <tbody>
+    {% for h in days %}
+      <tr><td>{{ h.day|date_de }}</td><td>{{ h.name }}</td>
+        <td class="right"><form method="post" action="/admin/freie-tage/{{ h.id }}/entfernen" class="inline-form" data-confirm="Freien Tag entfernen? Das Soll an diesem Tag ändert sich für alle.">
+          <input type="hidden" name="csrf_token" value="{{ csrf }}"><button class="btn-link" type="submit">Entfernen</button></form></td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  {% else %}<p class="muted">Keine betrieblich freien Tage eingetragen.</p>{% endif %}
+  <form method="post" action="/admin/freie-tage" class="form-grid">
+    <input type="hidden" name="csrf_token" value="{{ csrf }}">
+    <div><label for="day">Datum</label><input id="day" name="day" type="date" required></div>
+    <div><label for="name">Bezeichnung</label><input id="name" name="name" maxlength="100" placeholder="z. B. Heiligabend" required></div>
+    <div><button class="btn-primary" type="submit">Hinzufügen</button></div>
+  </form>
+</div>
+<div class="card">
+  <h2>Gesetzliche Feiertage {{ year }} (automatisch)</h2>
+  <ul class="upcoming small">{% for d, n in legal %}<li>{{ d|date_de }} – {{ n }}</li>{% endfor %}</ul>
+</div>
+{% endblock %}

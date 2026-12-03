@@ -1,0 +1,47 @@
+{% extends "base.html" %}
+{% block title %}Auswertung {{ year }}{% endblock %}
+{% block content %}
+<div class="card">
+  <div class="row spread">
+    <div>
+      <h1>Auswertung {{ year }}</h1>
+      <div class="muted small">Bis einschließlich gestern. {% if not me.sees_all %}Nur dein Team.{% endif %}</div>
+    </div>
+    <div class="row">
+      <a class="btn" href="/auswertung?jahr={{ year - 1 }}">‹ {{ year - 1 }}</a>
+      <a class="btn" href="/auswertung?jahr={{ year + 1 }}">{{ year + 1 }} ›</a>
+      <a class="btn" href="/auswertung.xlsx?jahr={{ year }}">Excel</a>
+      {% if me.sees_all %}<a class="btn" href="/admin/import">Excel-Import</a><a class="btn" href="/admin/freie-tage?jahr={{ year }}">Freie Tage</a>{% endif %}
+    </div>
+  </div>
+</div>
+<div class="card table-wrap">
+  {% if rows %}
+  <table class="small report">
+    <thead>
+      <tr><th>Mitarbeiter</th><th class="num">Ist</th><th class="num">Soll</th><th class="num">Diff.</th><th class="num">Saldo</th>
+        <th class="num">Urlaub<br>genommen</th><th class="num">Urlaub<br>verfügbar</th><th class="num">Gleit-<br>tage</th>
+        {% if show_sick %}<th class="num">Krank-<br>tage</th><th class="num">Krank-<br>meldungen</th>{% endif %}
+        <th>Hinweise (Tage)</th></tr>
+    </thead>
+    <tbody>
+    {% for r in rows %}
+      <tr class="{{ 'voided' if not r.user.is_active }}">
+        <td class="nowrap"><a href="/mitarbeiter/{{ r.user.id }}/monat">{{ r.user.last_name }}, {{ r.user.first_name }}</a>
+          {% if not r.start %}<div class="muted">kein Zeitraum</div>{% endif %}</td>
+        <td class="num">{{ r.ist|hm }}</td><td class="num">{{ r.soll|hm }}</td>
+        <td class="num {{ 'pos' if r.diff > 0 else ('neg' if r.diff < 0) }}">{{ r.diff|hm_signed }}</td>
+        <td class="num {{ 'pos' if r.saldo > 0 else ('neg' if r.saldo < 0) }}"><strong>{{ r.saldo|hm_signed }}</strong></td>
+        <td class="num">{{ r.vacation.taken|days if r.vacation.active else '' }}</td>
+        <td class="num">{% if r.vacation.active %}<a href="/mitarbeiter/{{ r.user.id }}/abwesenheiten?jahr={{ year }}">{{ r.vacation.available|days }}</a>{% endif %}</td>
+        <td class="num">{{ r.flex_days|days }}</td>
+        {% if show_sick %}<td class="num">{{ r.sick_days|days }}</td><td class="num">{{ r.sick_cases }}</td>{% endif %}
+        <td>{% for k, (label, _) in warn_keys.items() if r.warnings.get(k) %}<span class="badge badge-warn">{{ label }}: {{ r.warnings[k] }}</span> {% endfor %}</td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  <p class="small muted">Hinweise: Anzahl Tage mit zu kurzer Pause (automatisch abgezogen), mehr als 10 h Arbeit, Ruhezeit unter 11 h, Arbeit an Sonn-/Feiertagen und fehlendem „Gehen“. Saldo inklusive Startwert.</p>
+  {% else %}<p class="muted">Keine Mitarbeiter.</p>{% endif %}
+</div>
+{% endblock %}

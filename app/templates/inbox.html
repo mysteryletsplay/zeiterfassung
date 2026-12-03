@@ -4,7 +4,8 @@
 <div class="card">
   <h1>Offene Anträge</h1>
   {% if error %}<div class="alert alert-error">{{ error }}</div>{% endif %}
-  {% if not items %}<p class="muted">Keine offenen Anträge. 🎉</p>{% endif %}
+  {% if not items and not corrections %}<p class="muted">Keine offenen Anträge. 🎉</p>{% endif %}
+  {% if items %}<h2>Abwesenheiten</h2>{% endif %}
   {% for it in items %}{% set a = it.a %}
   <div class="request">
     <div class="row spread">
@@ -18,6 +19,22 @@
       </div>
     </div>
     <form method="post" action="/antraege/{{ a.id }}" class="decide-form">
+      <input type="hidden" name="csrf_token" value="{{ csrf }}">
+      <input name="note" maxlength="500" placeholder="Bemerkung (bei Ablehnung Pflicht)" aria-label="Bemerkung">
+      <button class="btn-primary" type="submit" name="decision" value="approve">Genehmigen</button>
+      <button class="btn-danger" type="submit" name="decision" value="reject">Ablehnen</button>
+    </form>
+  </div>
+  {% endfor %}
+
+  {% if corrections %}<h2 class="spaced">Korrekturanträge</h2>{% endif %}
+  {% for c in corrections %}
+  <div class="request">
+    <strong>{{ c.user.full_name }}</strong> · <span class="badge badge-warn">Korrektur</span>
+    <div>{{ describe(c) }}</div>
+    <div class="small">Grund: {{ c.reason }}</div>
+    <div class="small muted">gestellt am {{ c.created_at.astimezone(tz).strftime('%d.%m.%Y %H:%M') }} · <a href="/mitarbeiter/{{ c.user_id }}/tag/{{ c.day.isoformat() }}">Tag ansehen</a></div>
+    <form method="post" action="/antraege/korrektur/{{ c.id }}" class="decide-form">
       <input type="hidden" name="csrf_token" value="{{ csrf }}">
       <input name="note" maxlength="500" placeholder="Bemerkung (bei Ablehnung Pflicht)" aria-label="Bemerkung">
       <button class="btn-primary" type="submit" name="decision" value="approve">Genehmigen</button>

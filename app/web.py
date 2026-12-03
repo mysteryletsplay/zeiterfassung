@@ -163,6 +163,11 @@ async def csrf_protected_setup(request: Request, ctx: Ctx = Depends(current_allo
     return ctx
 
 
+async def staff_csrf(request: Request, ctx: Ctx = Depends(staff)) -> Ctx:
+    await check_csrf(request, ctx)
+    return ctx
+
+
 async def admin_csrf(request: Request, ctx: Ctx = Depends(admin)) -> Ctx:
     await check_csrf(request, ctx)
     return ctx
@@ -171,8 +176,9 @@ async def admin_csrf(request: Request, ctx: Ctx = Depends(admin)) -> Ctx:
 def render(request: Request, name: str, ctx: Ctx | None = None, status_code: int = 200, **kw):
     data = {"request": request, "me": ctx.user if ctx else None, "csrf": ctx.csrf if ctx else None}
     if ctx and ctx.user.role != "employee":
-        from app.absences import pending_for
-        data["pending_count"] = len(pending_for(ctx.db, ctx.user))
+        from app import absences, corrections
+        data["pending_count"] = (len(absences.pending_for(ctx.db, ctx.user))
+                                 + len(corrections.pending_for(ctx.db, ctx.user)))
     flash = request.query_params.get("ok")
     if flash in FLASH_MESSAGES:
         data["flash"] = FLASH_MESSAGES[flash]
@@ -196,4 +202,6 @@ FLASH_MESSAGES = {
     "cancelled": "Abwesenheit storniert.",
     "approved": "Antrag genehmigt.",
     "rejected": "Antrag abgelehnt.",
+    "corr_requested": "Korrekturantrag gestellt. Deine Vorgesetzten wurden informiert.",
+    "imported": "Excel-Daten übernommen.",
 }

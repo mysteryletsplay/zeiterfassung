@@ -4,18 +4,21 @@ import calendar
 import re
 from datetime import date, datetime, timedelta
 
-from fastapi import APIRouter, Depends, Form, Request
+from fastapi import APIRouter, BackgroundTasks, Depends, Form, Request
 from fastapi.responses import RedirectResponse
 from sqlalchemy import select
 
 from app.absences import KIND_LABELS as ABSENCE_LABELS
 from app.absences import vacation_account
-from app.models import Absence, TimeEvent, User
+from app import corrections, mailer
+from app.models import Absence, CorrectionRequest, TimeEvent, User
 from app.services import (
     ALLOWED_NEXT,
+    TZ,
     KIND_LABELS,
     StampError,
     balance,
+    can_correct,
     can_view,
     current_status,
     day_results,
@@ -31,12 +34,6 @@ from app.services import (
 from app.web import Ctx, Forbidden, client_ip, csrf_protected, current, render
 
 router = APIRouter()
-
-
-def can_correct(viewer: User, target: User) -> bool:
-    if viewer.is_admin:
-        return True
-    return viewer.id != target.id and any(a.id == viewer.id for a in target.approvers)
 
 
 def _get_user(ctx: Ctx, user_id: int) -> User:
@@ -160,8 +157,14 @@ def _render_day(request, ctx, target, d, errors=None, status_code=200):
         select(User).where(User.id.in_({e.created_by_id for e in events} | {e.voided_by_id for e in events}))
     )}
     result = day_results(ctx.db, target, d, d)[0]
+    requests = list(ctx.db.scalars(select(CorrectionRequest).where(
+        CorrectionRequest.user_id == target.id, CorrectionRequest.day == d).order_by(CorrectionRequest.id)))
+    pending_events = {r.event_id for r in requests if r.status == "requested" and r.event_id}
+    own = target.id == ctx.user.id
     return render(request, "day.html", ctx, target=target, day=d, events=events, result=result,
                   labels=KIND_LABELS, names=names, can_correct=can_correct(ctx.user, target),
+                  can_request=own and not can_correct(ctx.user, target) and d <= local_today(),
+                  requests=requests, pending_events=pending_events, describe=corrections.describe,
                   errors=errors or [], status_code=status_code)
 
 
@@ -214,6 +217,56 @@ def day_void(
         ctx.db.rollback()
         return _render_day(request, ctx, target, d, [str(e)], 400)
     return RedirectResponse(f"/mitarbeiter/{target.id}/tag/{d.isoformat()}?ok=void", status_code=303)
+
+
+@router.post("/mitarbeiter/{user_id}/tag/{day}/antrag")
+def day_request(
+    request: Request, background: BackgroundTasks, user_id: int, day: str,
+    aktion: str = Form(..., max_length=8),
+    kind: str = Form("", max_length=20),
+    uhrzeit: str = Form("", max_length=5),
+    event_id: int | None = Form(None),
+    grund: str = Form("", max_length=500),
+    ctx: Ctx = Depends(csrf_protected),
+):
+    """Mitarbeiter beantragt eine Korrektur am eigenen Tag."""
+    if user_id != ctx.user.id:
+        raise Forbidden()
+    d = _parse_day(day)
+    me = ctx.user
+    try:
+        if aktion == "add":
+            mt = TIME_RE.match(uhrzeit.strip())
+            if not mt:
+                raise corrections.CorrectionError("Uhrzeit im Format HH:MM angeben")
+            corrections.request_add(ctx.db, user=me, day=d, kind=kind, hour=int(mt.group(1)),
+                                    minute=int(mt.group(2)), reason=grund, ip=client_ip(request))
+        elif aktion == "void":
+            ev = ctx.db.get(TimeEvent, event_id) if event_id else None
+            if ev is None or ev.user_id != me.id or ev.ts.astimezone(TZ).date() != d:
+                raise Forbidden()
+            corrections.request_void(ctx.db, user=me, event=ev, reason=grund, ip=client_ip(request))
+        else:
+            raise Forbidden()
+    except corrections.CorrectionError as e:
+        ctx.db.rollback()
+        return _render_day(request, ctx, me, d, [str(e)], 400)
+    ctx.db.commit()
+    background.add_task(mailer.send, mailer.take(ctx.db))
+    return RedirectResponse(f"/mitarbeiter/{me.id}/tag/{d.isoformat()}?ok=corr_requested", status_code=303)
+
+
+@router.post("/korrekturantrag/{req_id}/zurueckziehen")
+def request_withdraw(request: Request, req_id: int, ctx: Ctx = Depends(csrf_protected)):
+    req = ctx.db.get(CorrectionRequest, req_id)
+    if req is None or req.user_id != ctx.user.id:
+        raise Forbidden()
+    try:
+        corrections.cancel(ctx.db, actor=ctx.user, req=req, ip=client_ip(request))
+    except corrections.CorrectionError as e:
+        return _render_day(request, ctx, ctx.user, req.day, [str(e)], 400)
+    ctx.db.commit()
+    return RedirectResponse(f"/mitarbeiter/{ctx.user.id}/tag/{req.day.isoformat()}?ok=cancelled", status_code=303)
 
 
 @router.get("/monat/wechseln")

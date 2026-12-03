@@ -219,6 +219,15 @@ def is_approver_of(viewer: User, target: User) -> bool:
     return viewer.id != target.id and any(a.id == viewer.id for a in target.approvers)
 
 
+def can_correct(viewer: User, target: User) -> bool:
+    """Stempel eines anderen direkt korrigieren: Admin, Personal, eingetragene Vorgesetzte."""
+    if viewer.is_admin:
+        return True
+    if viewer.id == target.id:
+        return False
+    return viewer.is_hr or is_approver_of(viewer, target)
+
+
 def can_view(db: Session, viewer: User, target: User) -> bool:
     if viewer.id == target.id or viewer.sees_all:
         return True

@@ -24,7 +24,7 @@
   <h2>Stempel</h2>
   {% if events %}
   <table>
-    <thead><tr><th>Zeit</th><th>Art</th><th>Quelle</th><th>Bemerkung</th>{% if can_correct %}<th></th>{% endif %}</tr></thead>
+    <thead><tr><th>Zeit</th><th>Art</th><th>Quelle</th><th>Bemerkung</th>{% if can_correct or can_request %}<th></th>{% endif %}</tr></thead>
     <tbody>
     {% for e in events %}
       <tr class="{{ 'voided' if e.voided_at }}">
@@ -43,6 +43,16 @@
             <button class="btn-danger" type="submit">OK</button>
           </form>
           {% endif %}
+        </td>{% elif can_request %}<td class="right">
+          {% if not e.voided_at and e.id not in pending_events %}
+          <button type="button" class="btn-link" data-toggle="req-{{ e.id }}">Stornierung beantragen</button>
+          <form id="req-{{ e.id }}" class="inline-form hidden" method="post" action="/mitarbeiter/{{ target.id }}/tag/{{ day.isoformat() }}/antrag">
+            <input type="hidden" name="csrf_token" value="{{ csrf }}">
+            <input type="hidden" name="aktion" value="void"><input type="hidden" name="event_id" value="{{ e.id }}">
+            <input name="grund" placeholder="Grund (Pflicht)" required minlength="3" maxlength="500">
+            <button type="submit">Beantragen</button>
+          </form>
+          {% elif e.id in pending_events %}<span class="badge status-requested">Stornierung beantragt</span>{% endif %}
         </td>{% endif %}
       </tr>
     {% endfor %}
@@ -50,6 +60,43 @@
   </table>
   {% else %}<p class="muted">Keine Stempel an diesem Tag.</p>{% endif %}
 </div>
+
+{% if requests %}
+<div class="card">
+  <h2>Korrekturanträge</h2>
+  <table class="small">
+    <thead><tr><th>Antrag</th><th>Grund</th><th>Status</th><th></th></tr></thead>
+    <tbody>
+    {% for r in requests %}
+      <tr class="{{ 'voided' if r.status in ('cancelled', 'rejected') }}">
+        <td>{{ describe(r) }}</td><td>{{ r.reason }}{% if r.decision_note %}<div class="muted">Antwort: {{ r.decision_note }}</div>{% endif %}</td>
+        <td><span class="badge status-{{ r.status }}">{{ {'requested': 'beantragt', 'approved': 'genehmigt', 'rejected': 'abgelehnt', 'cancelled': 'zurückgezogen'}[r.status] }}</span></td>
+        <td class="right">{% if r.status == 'requested' and r.user_id == me.id %}
+          <form method="post" action="/korrekturantrag/{{ r.id }}/zurueckziehen" class="inline-form">
+            <input type="hidden" name="csrf_token" value="{{ csrf }}"><button class="btn-link" type="submit">Zurückziehen</button>
+          </form>{% endif %}</td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% endif %}
+
+{% if can_request %}
+<div class="card">
+  <h2>Korrektur beantragen</h2>
+  <p class="small muted">Stempel vergessen oder falsch gestempelt? Deine Vorgesetzten bekommen den Antrag per E-Mail. Erst nach der Genehmigung ändert sich die Zeit.</p>
+  <form method="post" action="/mitarbeiter/{{ target.id }}/tag/{{ day.isoformat() }}/antrag" class="form-grid">
+    <input type="hidden" name="csrf_token" value="{{ csrf }}">
+    <input type="hidden" name="aktion" value="add">
+    <div><label for="r_kind">Fehlender Stempel</label>
+      <select id="r_kind" name="kind">{% for k, l in labels.items() %}<option value="{{ k }}">{{ l }}</option>{% endfor %}</select></div>
+    <div><label for="r_uhrzeit">Uhrzeit</label><input id="r_uhrzeit" name="uhrzeit" type="time" required></div>
+    <div class="full"><label for="r_grund">Grund</label><input id="r_grund" name="grund" required minlength="3" maxlength="500" placeholder="z. B. Gehen vergessen"></div>
+    <div><button class="btn-primary" type="submit">Antrag stellen</button></div>
+  </form>
+</div>
+{% endif %}
 
 {% if can_correct %}
 <div class="card">

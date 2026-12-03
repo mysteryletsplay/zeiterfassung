@@ -9,7 +9,7 @@ from fastapi import APIRouter, BackgroundTasks, Depends, File, Form, Request, Up
 from fastapi.responses import RedirectResponse, Response
 from sqlalchemy import select
 
-from app import attest, mailer
+from app import attest, corrections, mailer
 from app.absences import (
     KIND_LABELS,
     REQUEST_KINDS,
@@ -221,8 +221,9 @@ def _inbox(request: Request, ctx: Ctx, error: str | None = None, status_code: in
     for a in pending_for(ctx.db, ctx.user):
         acc = vacation_account(ctx.db, a.user, a.start_date.year) if a.kind == "vacation" else None
         items.append({"a": a, "days": day_count(ctx.db, a), "account": acc})
-    return render(request, "inbox.html", ctx, status_code=status_code, items=items,
-                  kind_labels=KIND_LABELS, error=error)
+    corr = corrections.pending_for(ctx.db, ctx.user)
+    return render(request, "inbox.html", ctx, status_code=status_code, items=items, corrections=corr,
+                  describe=corrections.describe, kind_labels=KIND_LABELS, error=error)
 
 
 @router.post("/antraege/{absence_id}")
@@ -240,6 +241,24 @@ def decide_request(request: Request, background: BackgroundTasks, absence_id: in
     except AbsenceError as e:
         ctx.db.rollback()
         return _inbox(request, ctx, error=f"{a.user.full_name}: {e}", status_code=400)
+    return _finish(ctx, background, "/antraege?ok=" + ("approved" if decision == "approve" else "rejected"))
+
+
+@router.post("/antraege/korrektur/{req_id}")
+def decide_correction(request: Request, background: BackgroundTasks, req_id: int,
+                      decision: str = Form(..., max_length=10), note: str = Form("", max_length=500),
+                      ctx: Ctx = Depends(csrf_protected)):
+    from app.models import CorrectionRequest
+
+    req = ctx.db.get(CorrectionRequest, req_id)
+    if req is None or not corrections.can_decide(ctx.user, req) or decision not in ("approve", "reject"):
+        raise Forbidden()
+    try:
+        corrections.decide(ctx.db, actor=ctx.user, req=req, approve=decision == "approve", note=note,
+                           ip=client_ip(request))
+    except corrections.CorrectionError as e:
+        ctx.db.rollback()
+        return _inbox(request, ctx, error=f"{req.user.full_name}: {e}", status_code=400)
     return _finish(ctx, background, "/antraege?ok=" + ("approved" if decision == "approve" else "rejected"))
 
 
