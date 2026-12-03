@@ -2,7 +2,7 @@
 
 Webbasierte Zeiterfassung für den Betrieb auf dem eigenen Server. Mitarbeiter stempeln im Browser (PC oder Handy), beantragen Urlaub und melden sich krank. Vorgesetzte genehmigen und sehen ihr Team, die Personalabteilung verwaltet Abwesenheiten und Atteste, die Verwaltung pflegt Mitarbeiter und exportiert Monatsnachweise.
 
-## Stand: Phase 3
+## Stand: Phase 4
 
 | Bereich | Enthalten |
 |---|---|
@@ -25,6 +25,8 @@ Webbasierte Zeiterfassung für den Betrieb auf dem eigenen Server. Mitarbeiter s
 | Export | Monatsnachweis je Mitarbeiter als Excel und CSV (mit Abwesenheiten), Monatsübersicht aller Mitarbeiter als Excel inkl. Urlaubs-, Krankheits- und Gleitzeittagen. |
 | Protokoll | Jede Aktion (Login, Stempel, Korrektur, Export, Änderung) im manipulationssicheren Protokoll. |
 | Zwei-Faktor | FIDO2-Sicherheitsschlüssel (YubiKey) – **Pflicht für alle**, genau ein Schlüssel pro Person. |
+| Einstellungen | Admin → Einstellungen: Domain-Controller, AD-Gruppe, Mailserver und Art der Anmeldung in der Oberfläche eintragen, mit Testmail. Passwörter werden verschlüsselt gespeichert. |
+| Active Directory | **Einmaliger Import** der Mitarbeiter aus einer AD-Gruppe (Name, Benutzername, Personalnummer, E-Mail, Abteilung, Vorgesetzter → Genehmiger) mit Vorschau – ohne Dienstkonto. Optional **Anmeldung mit dem Windows-Passwort** (plus YubiKey). |
 
 ## Sicherheit
 
@@ -116,7 +118,7 @@ Voraussetzung ist ein Linux-Server, z. B. eine VM mit Ubuntu 24.04 LTS, 2 CPU, 4
 
 6. **YubiKeys:** Jeder Mitarbeiter bekommt einen eigenen YubiKey und registriert ihn beim ersten Login, direkt nach dem Passwortwechsel. Der erste Admin macht das genauso.
 
-7. **Mitarbeiter anlegen:** Admin → Mitarbeiter → „Neuer Mitarbeiter“. Startwerte aus der bisherigen Excel eintragen: Saldo zum Stichtag und Resturlaub. Vorgesetzte zuordnen, mehrere sind möglich. Die Personalabteilung bekommt die Rolle **Personal**.
+7. **Mitarbeiter anlegen:** Am schnellsten aus dem AD (Admin → Einstellungen, dann Admin → Mitarbeiter → „Aus AD übernehmen“, siehe [Active Directory](#active-directory)). Oder von Hand: Admin → Mitarbeiter → „Neuer Mitarbeiter“. Startwerte aus der bisherigen Excel eintragen: Saldo zum Stichtag und Resturlaub. Vorgesetzte zuordnen, mehrere sind möglich. Die Personalabteilung bekommt die Rolle **Personal**.
 
    **Am einfachsten über den Excel-Import:** Auswertung → Excel-Import, die bisherige Zeitsaldo-Datei des Mitarbeiters hochladen, Stichtag wählen (z. B. „Ende November“), Vorschau prüfen, übernehmen. Der Mitarbeiter muss vorher angelegt sein; zugeordnet wird über Personalnummer oder Namen.
 
@@ -124,7 +126,9 @@ Voraussetzung ist ein Linux-Server, z. B. eine VM mit Ubuntu 24.04 LTS, 2 CPU, 4
 
 8. **`ATTEST_KEY` sichern:** Den Schlüssel zusätzlich zum `backup.key` im Passwort-Tresor ablegen. Ohne ihn sind gespeicherte Atteste nicht mehr lesbar, auch nicht aus einem Backup.
 
-## E-Mail-Benachrichtigungen (später eintragen)
+## E-Mail-Benachrichtigungen
+
+**Einfachster Weg:** Admin → **Einstellungen** → Abschnitt „Mailserver (SMTP)“ ausfüllen, speichern, „Testmail senden“. Das Passwort wird dort verschlüsselt gespeichert (Schlüssel aus `ATTEST_KEY`, liegt nur in der `.env`) und nie wieder angezeigt. Die Variablen in der `.env` (unten) funktionieren weiterhin; ein Wert aus der Oberfläche hat Vorrang.
 
 Das System verschickt E-Mails: „Antrag: Urlaub …“ an die Vorgesetzten (hat jemand keine, an Personal), „Urlaub genehmigt/abgelehnt“ an den Mitarbeiter, Krankmeldungen an Vorgesetzte und Personal (nur Zeitraum, ohne Bemerkung und ohne Attest) sowie Hinweise bei Stornierungen. Mails werden erst nach dem Speichern im Hintergrund verschickt; fällt der Mailserver aus, geht in der Zeiterfassung nichts verloren (der Fehler steht im Log: `docker compose logs app`). Die Zugangsdaten des Mailservers werden **von Hand** in die `.env` eingetragen, die Vorlage steht unten in `.env.example`:
 
@@ -178,8 +182,8 @@ pytest                                   # 99 Tests: Rechenkern, Sicherheit, FID
 
 - **Phase 2 – Abwesenheiten:** ✅ erledigt (siehe Tabelle oben und „Abwesenheiten“ unten)
 - **Phase 3 – Korrekturanträge, Excel-Import, Auswertungen:** ✅ erledigt (siehe „Excel-Import“ unten)
-- **Phase 4 (optional):** Stempel-Terminal mit RFID, Monatsabschluss (Sperren abgeschlossener Monate), Zeiten pro Projekt/Ticket.
-- **Zum Schluss:** Anmeldung über Active Directory (siehe unten).
+- **Phase 4 – Einstellungen, Active Directory:** ✅ erledigt (siehe „Active Directory“ unten). Am echten DC noch nicht getestet – beim ersten Einrichten die Vorschau des Imports prüfen.
+- **Optional:** Stempel-Terminal mit RFID, Monatsabschluss (Sperren abgeschlossener Monate), Zeiten pro Projekt/Ticket.
 
 ### Abwesenheiten – wer darf was?
 
@@ -247,13 +251,62 @@ Atteste sind Gesundheitsdaten (Art. 9 DSGVO) und werden deshalb besonders gesch�
 | 24.12. und 31.12. | Bei euch halbe Arbeitstage. Einmal je Jahr unter **Auswertung → Freie Tage** mit dem Knopf „24.12. und 31.12. als halbe Tage eintragen“ anlegen (fällt einer auf ein Wochenende, wird er übersprungen). |
 | Mailserver | Wird später von Hand eingetragen (siehe „E-Mail-Benachrichtigungen“) |
 
-## Active Directory (zum Schluss)
+## Active Directory
 
-Geplant ist die Anmeldung mit dem Windows-Passwort über LDAPS gegen das AD, weiterhin mit dem YubiKey als zweitem Faktor. Vorbereitet ist bereits:
-- Der Benutzername in der Zeiterfassung entspricht dem AD-Anmeldenamen (`sAMAccountName`).
-- Lokale Konten bleiben als Notzugang für Admins erhalten.
+Alles wird unter **Admin → Einstellungen** eingetragen; die `.env` muss dafür nicht angefasst werden.
 
-Später nötig:
-- Adresse des Domänencontrollers (`ldaps://dc.firma.local`)
-- Ein Dienstkonto mit Leserechten
-- Optional eine AD-Gruppe, deren Mitglieder sich anmelden dürfen
+### 1. Einstellungen
+
+| Feld | Beispiel | Hinweis |
+|---|---|---|
+| Domain-Controller | `dc01.firma.local` | Name, wie er im Zertifikat des DC steht |
+| Port / Verschlüsselung | `636` / LDAPS | alternativ 389 mit StartTLS. **Unverschlüsseltes LDAP ist absichtlich nicht möglich.** |
+| CA-Zertifikat | `/ca/firma-ca.pem` | Stammzertifikat der eigenen CA (Base64/PEM) auf dem Server unter `ca/firma-ca.pem` ablegen. Leer = System-Zertifikate. |
+| Domäne | `firma.local` | wird an den Windows-Benutzernamen angehängt (`benutzer@firma.local`) |
+| Suchbasis | leer | leer = aus der Domäne (`DC=firma,DC=local`) |
+| AD-Gruppe | `Zeiterfassung` | Name oder DN. Alle Mitglieder (auch über verschachtelte Gruppen) werden gelesen. |
+
+Die Firewall muss vom Server zum DC **TCP 636** (bzw. 389 bei StartTLS) erlauben. Das Programm liest nur und schreibt nie ins AD.
+
+### 2. Diese Felder müssen im AD gefüllt sein
+
+| AD-Feld (Attribut) | Anzeige in „AD-Benutzer und -Computer“ | wird zu | Pflicht |
+|---|---|---|---|
+| `sAMAccountName` | Benutzeranmeldename (Prä-Windows 2000) | Benutzername | ja |
+| `userPrincipalName` | Benutzeranmeldename | Windows-Anmeldung | ja |
+| `givenName` | Vorname | Vorname | ja |
+| `sn` | Nachname | Nachname | ja |
+| `mail` | E-Mail | E-Mail für Anträge/Genehmigungen | ja |
+| `employeeID` (oder `employeeNumber`) | Attribut-Editor | Personalnummer | ja |
+| `department` | Organisation → Abteilung | Abteilung (für den Team-Kalender) | empfohlen |
+| `manager` | Organisation → Vorgesetzter | Genehmiger | empfohlen |
+
+`employeeID` wird in der Oberfläche von „AD-Benutzer und -Computer“ nur im Reiter **Attribut-Editor** angezeigt (Ansicht → Erweiterte Features einschalten). Fehlt ein Pflichtfeld, zeigt die Vorschau „fehlt: …“ und die Person wird nicht angelegt. Im AD deaktivierte Konten werden nicht angelegt.
+
+### 3. Einmaliger Import (ohne Dienstkonto)
+
+Admin → Mitarbeiter → **„Aus AD übernehmen“**. Dort meldest du dich mit **deinem eigenen** Windows-Benutzernamen und -Passwort an (jedes normale AD-Konto darf die Gruppe lesen). Das Passwort wird nur für diese Abfrage benutzt und nirgends gespeichert. Ein Dienstkonto ist nicht nötig.
+
+- Die Vorschau zeigt alle Gruppenmitglieder mit Status: **neu**, **schon vorhanden**, **im AD deaktiviert** oder **fehlt: …**. Angelegt wird erst nach „Ausgewählte anlegen“.
+- Je Person werden Eintrittsdatum und Rolle gewählt. Wer im AD bei anderen als `manager` eingetragen ist, ist als „Vorgesetzter“ vorbelegt.
+- Arbeitszeit (Mo–Fr 8 Std.) und Urlaub (30 Tage) sind Standardwerte. Danach je Person anpassen oder den Excel-Import nutzen.
+- Der AD-Vorgesetzte wird als Genehmiger eingetragen, wenn er in der Zeiterfassung existiert. Weitere Genehmiger trägst du im Mitarbeiterformular ein.
+- **Die Daten werden nur einmal gezogen.** Danach werden sie nur noch in der Zeiterfassung gepflegt. Ein erneuter Import legt nur neue Personen an und überschreibt nie etwas. Austritte trägst du hier ein (Austrittsdatum / inaktiv).
+
+### 4. Anmeldung: eigenes Passwort oder Windows-Passwort
+
+Einstellbar unter Einstellungen → Anmeldung. **Empfehlung: Windows-Passwort.**
+
+| | Windows-Passwort (empfohlen) | eigenes Passwort |
+|---|---|---|
+| Passwörter für Mitarbeiter | eins weniger, kein Einmal-Passwort verteilen | zweites Passwort |
+| Austritt / Sperre im AD | kommt **sofort** nicht mehr rein | muss zusätzlich hier gesperrt werden |
+| Passwortregeln, Ablauf | wie im AD (Gruppenrichtlinie) | eigene Regeln der Zeiterfassung |
+| DC nicht erreichbar | Anmeldung nicht möglich (außer Notfall-Admin) | unabhängig |
+| YubiKey | Pflicht | Pflicht |
+
+So funktioniert es: Beim Login prüft der Server das Passwort mit einer verschlüsselten Anmeldung am DC (LDAPS) und vergisst es sofort wieder. Danach kommt wie bisher der YubiKey. Angemeldet wird mit dem Windows-Benutzernamen (`m.muster`, `FIRMA\m.muster` oder `m.muster@firma.local`). Das Konto wird hier nach 5 Fehlversuchen für 15 Minuten gesperrt, also bevor die AD-Sperre greift.
+
+Das gilt nur für Konten mit **AD-Anmeldename** (wird beim AD-Import gesetzt, im Mitarbeiterformular änderbar). Konten ohne AD-Anmeldename behalten ihr eigenes Passwort. **Lege mindestens einen Administrator ohne AD-Verknüpfung als Notfallzugang an** (z. B. den ersten Admin aus der Installation). Die Einstellungsseite warnt, wenn keiner da ist.
+
+Reihenfolge beim Umstieg: Einstellungen eintragen → Import → Anmeldung auf „Windows-Passwort“ stellen. Wer schon ein Einmal-Passwort hatte, meldet sich ab dann einfach mit dem Windows-Passwort an.

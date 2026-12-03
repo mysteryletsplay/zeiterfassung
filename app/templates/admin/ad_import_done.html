@@ -1,0 +1,26 @@
+{% extends "base.html" %}
+{% block title %}AD-Import abgeschlossen{% endblock %}
+{% block content %}
+<div class="card">
+  <h1>{{ created|length }} Mitarbeiter angelegt</h1>
+  {% if skipped %}<p class="small">Übersprungen: {{ skipped|join('; ') }}</p>{% endif %}
+  {% if login_via_ad %}
+    <p>Die Mitarbeiter melden sich mit ihrem <strong>Windows-Benutzernamen und Windows-Passwort</strong> an und richten beim
+      ersten Login ihren Sicherheitsschlüssel (YubiKey) ein.</p>
+  {% elif created %}
+    <div class="alert alert-error">Die Einmal-Passwörter werden <strong>nur jetzt</strong> angezeigt und nirgends gespeichert.
+      Bitte persönlich übergeben, nicht per E-Mail. Beim ersten Login muss ein eigenes Passwort gesetzt und der YubiKey registriert werden.</div>
+  {% endif %}
+  <table class="small">
+    <thead><tr><th>Name</th><th>Benutzername</th><th>Pers.-Nr.</th><th>Genehmiger</th>{% if not login_via_ad %}<th>Einmal-Passwort</th>{% endif %}</tr></thead>
+    <tbody>
+    {% for u, pw in created %}
+      <tr><td><a href="/admin/mitarbeiter/{{ u.id }}">{{ u.full_name }}</a></td><td>{{ u.username }}</td><td>{{ u.personnel_no }}</td>
+        <td>{{ u.approvers|map(attribute='full_name')|join(', ') }}</td>
+        {% if not login_via_ad %}<td><span class="secret">{{ pw }}</span></td>{% endif %}</tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  <p><a class="btn btn-primary" href="/admin/mitarbeiter">Zur Mitarbeiterliste</a></p>
+</div>
+{% endblock %}

@@ -179,3 +179,5 @@ table.calendar td.cal-name { overflow: hidden; text-overflow: ellipsis; }
 .check-list { list-style: none; padding: 0; margin: 0; columns: 2 280px; }
 .check-list li { padding: .2rem 0; break-inside: avoid; }
 label.check-inline { display: inline-flex; align-items: center; gap: .4rem; color: var(--text); font-size: .9rem; margin: 0; }
+.ad-table select { min-width: 9.5rem; }
+.ad-table input[type=date] { min-width: 9rem; }

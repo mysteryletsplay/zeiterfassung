@@ -69,6 +69,9 @@ class User(Base):
     # Login-Name (später identisch mit dem AD-sAMAccountName)
     username: Mapped[str] = mapped_column(String(64), unique=True)
     password_hash: Mapped[str | None] = mapped_column(String(255))
+    # Anmeldename im Active Directory (userPrincipalName). Gesetzt + Anmeldung "AD" aktiv
+    # -> Passwortprüfung gegen den Domain-Controller statt gegen password_hash.
+    ad_upn: Mapped[str | None] = mapped_column(String(254), unique=True)
     role: Mapped[str] = mapped_column(String(16), default="employee")
     department_id: Mapped[int | None] = mapped_column(ForeignKey("departments.id"))
     state: Mapped[str] = mapped_column(String(2), default="BW")
@@ -322,3 +325,16 @@ class CorrectionRequest(Base):
 
     user: Mapped[User] = relationship(foreign_keys=[user_id])
     event: Mapped[TimeEvent | None] = relationship(foreign_keys=[event_id])
+
+
+class SystemSetting(Base):
+    """Einstellungen, die der Administrator in der Oberfläche pflegt (AD, Mailserver, Anmeldung).
+    Geheimnisse (z. B. SMTP-Passwort) stehen nur verschlüsselt in `value`."""
+    __tablename__ = "system_settings"
+
+    key: Mapped[str] = mapped_column(String(64), primary_key=True)
+    value: Mapped[str] = mapped_column(Text, default="")
+    encrypted: Mapped[bool] = mapped_column(Boolean, default=False)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(),
+                                                 onupdate=func.now())
+    updated_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"))

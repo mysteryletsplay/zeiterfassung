@@ -50,34 +50,51 @@ def take(db: Session) -> list[Mail]:
     return db.info.pop("mail_queue", [])
 
 
+def _smtp_config():
+    from app import sysconfig
+    from app.db import SessionLocal
+    with SessionLocal() as db:
+        return sysconfig.smtp(db)
+
+
+def deliver(cfg, mails: list[Mail]) -> None:
+    """Verschickt Mails über den angegebenen SMTP-Server. Fehler werden weitergereicht."""
+    ctx = ssl.create_default_context(cafile=cfg.ca_file or None)
+    if cfg.port == 465:
+        smtp = smtplib.SMTP_SSL(cfg.host, cfg.port, context=ctx, timeout=20)
+    else:
+        smtp = smtplib.SMTP(cfg.host, cfg.port, timeout=20)
+    with smtp:
+        if cfg.port != 465 and cfg.starttls:
+            smtp.starttls(context=ctx)
+        if cfg.user:
+            smtp.login(cfg.user, cfg.password)
+        sender = cfg.sender
+        for m in mails:
+            msg = EmailMessage()
+            msg["From"] = sender
+            msg["To"] = ", ".join(m.to)
+            msg["Subject"] = m.subject
+            msg["Date"] = formatdate(localtime=True)
+            msg["Message-ID"] = make_msgid(domain=sender.rsplit("@", 1)[-1].strip("> ") or None)
+            msg.set_content(m.body)
+            smtp.send_message(msg)
+
+
 def send(mails: list[Mail]) -> None:
     if not mails:
         return
-    if not settings.smtp_host:
+    try:
+        cfg = _smtp_config()
+    except Exception:
+        log.exception("Mail-Einstellungen nicht lesbar - %d Nachrichten nicht verschickt", len(mails))
+        return
+    if not cfg.host:
         for m in mails:
-            log.info("Kein SMTP_HOST gesetzt - Mail nicht verschickt: %s an %s", m.subject, ", ".join(m.to))
+            log.info("Kein Mailserver eingetragen - Mail nicht verschickt: %s an %s", m.subject, ", ".join(m.to))
             outbox.append(m)
         return
     try:
-        ctx = ssl.create_default_context(cafile=settings.smtp_ca_file or None)
-        if settings.smtp_port == 465:
-            smtp = smtplib.SMTP_SSL(settings.smtp_host, settings.smtp_port, context=ctx, timeout=20)
-        else:
-            smtp = smtplib.SMTP(settings.smtp_host, settings.smtp_port, timeout=20)
-        with smtp:
-            if settings.smtp_port != 465 and settings.smtp_starttls:
-                smtp.starttls(context=ctx)
-            if settings.smtp_user:
-                smtp.login(settings.smtp_user, settings.smtp_password)
-            sender = settings.smtp_from or settings.smtp_user
-            for m in mails:
-                msg = EmailMessage()
-                msg["From"] = sender
-                msg["To"] = ", ".join(m.to)
-                msg["Subject"] = m.subject
-                msg["Date"] = formatdate(localtime=True)
-                msg["Message-ID"] = make_msgid(domain=sender.rsplit("@", 1)[-1].strip("> ") or None)
-                msg.set_content(m.body)
-                smtp.send_message(msg)
+        deliver(cfg, mails)
     except Exception:  # Mailprobleme dürfen die Anwendung nicht stören
         log.exception("E-Mail-Versand fehlgeschlagen (%d Nachrichten)", len(mails))

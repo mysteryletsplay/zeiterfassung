@@ -11,7 +11,7 @@ from datetime import datetime, timedelta, timezone
 
 from argon2 import PasswordHasher
 from argon2.exceptions import InvalidHashError, VerificationError, VerifyMismatchError
-from sqlalchemy import delete, select
+from sqlalchemy import delete, func, select
 from sqlalchemy.orm import Session
 
 from app.config import settings
@@ -182,6 +182,13 @@ login_limiter = IpRateLimiter()
 
 def find_user_for_login(db: Session, login: str) -> User | None:
     login = login.strip().lower()
+    if "\\" in login:  # FIRMA\benutzer -> benutzer (Windows-Schreibweise)
+        login = login.split("\\", 1)[1]
     if not login or len(login) > 254:
         return None
-    return db.scalar(select(User).where((User.username == login) | (User.email == login)))
+    # eindeutige Reihenfolge: Benutzername vor E-Mail vor AD-Anmeldename
+    for cond in (User.username == login, User.email == login, func.lower(User.ad_upn) == login):
+        user = db.scalar(select(User).where(cond))
+        if user is not None:
+            return user
+    return None

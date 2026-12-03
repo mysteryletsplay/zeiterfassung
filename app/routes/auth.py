@@ -6,6 +6,7 @@ from fastapi import APIRouter, Depends, Form, Request
 from fastapi.responses import JSONResponse, RedirectResponse, Response
 from sqlalchemy.orm import Session
 
+from app import ad, sysconfig
 from app.audit import write_audit
 from app.config import settings
 from app.db import get_db
@@ -38,6 +39,11 @@ from app.web import (
 )
 
 router = APIRouter()
+
+def uses_ad_login(db: Session, user) -> bool:
+    """Meldet sich dieser Benutzer mit dem Windows-Passwort an?"""
+    return bool(user.ad_upn) and sysconfig.ad(db).login_via_ad
+
 
 GENERIC_FAIL = "Anmeldung fehlgeschlagen. Benutzername/Passwort falsch oder Konto vorübergehend gesperrt."
 
@@ -73,7 +79,19 @@ def login(
     user = find_user_for_login(db, username)
     now = utcnow()
     locked = bool(user and user.locked_until and user.locked_until > now)
-    ok = verify_password(user, password)  # immer prüfen (gleiche Laufzeit)
+    via_ad = bool(user is not None and user.ad_upn and not locked and user.is_active and uses_ad_login(db, user))
+    if via_ad:
+        # Windows-Passwort am Domain-Controller prüfen (das Passwort wird hier nie gespeichert)
+        try:
+            ok = ad.authenticate(sysconfig.ad(db), user.ad_upn, password)
+        except ad.AdUnavailable:
+            write_audit(db, "login_ad_unavailable", actor_id=None, entity_type="user", entity_id=user.id, ip=ip)
+            db.commit()
+            return render(request, "login.html", username=username[:64], status_code=503,
+                          error="Der Anmeldeserver (Domain-Controller) ist gerade nicht erreichbar. Bitte später "
+                                "erneut versuchen oder die IT informieren.")
+    else:
+        ok = verify_password(user, password)  # immer prüfen (gleiche Laufzeit)
 
     if not ok or locked or user is None or not user.is_active:
         if user is not None and not locked:
@@ -88,7 +106,9 @@ def login(
         db.commit()
         return render(request, "login.html", error=GENERIC_FAIL, username=username[:64], status_code=401)
 
-    if needs_rehash(user):
+    if via_ad:
+        user.must_change_password = False  # Passwort wird in Windows verwaltet
+    elif needs_rehash(user):
         user.password_hash = hash_password(password)
     purge_expired_sessions(db)
     # Altes Cookie (falls vorhanden) ungültig machen -> keine Session-Fixation
@@ -107,7 +127,7 @@ def login(
     token = create_session(db, user, ip, request.headers.get("user-agent"))
     write_audit(db, "login", actor_id=user.id, entity_type="user", entity_id=user.id, ip=ip)
     db.commit()
-    resp = RedirectResponse("/passwort" if user.must_change_password else "/", status_code=303)
+    resp = RedirectResponse("/passwort" if user.must_change_password and not via_ad else "/", status_code=303)
     _set_cookie(resp, token)
     return resp
 
@@ -171,13 +191,16 @@ async def login_2fa_verify(request: Request, ctx: Ctx = Depends(pending_mfa)):
     write_audit(db, "login", actor_id=user.id, entity_type="user", entity_id=user.id, ip=ip,
                 details={"mfa": "webauthn", "key": cred.name})
     db.commit()
-    resp = JSONResponse({"redirect": "/passwort" if user.must_change_password else "/"})
+    resp = JSONResponse({"redirect": "/passwort" if user.must_change_password and not uses_ad_login(db, user)
+                         else "/"})
     _set_cookie(resp, token)
     return resp
 
 
 @router.get("/passwort")
 def pw_form(request: Request, ctx: Ctx = Depends(current_allow_pw_change)):
+    if uses_ad_login(ctx.db, ctx.user):
+        return render(request, "password.html", ctx, ad_login=True, forced=False)
     return render(request, "password.html", ctx, forced=ctx.user.must_change_password,
                   min_len=settings.password_min_length)
 
@@ -190,6 +213,8 @@ def pw_change(
     new_password2: str = Form(..., max_length=256),
     ctx: Ctx = Depends(csrf_protected_pw),
 ):
+    if uses_ad_login(ctx.db, ctx.user):
+        return RedirectResponse("/passwort", status_code=303)  # Windows-Passwort wird in Windows geändert
     errors = []
     if not verify_password(ctx.user, current_password):
         errors.append("Aktuelles Passwort ist falsch")

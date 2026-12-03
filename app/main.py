@@ -12,7 +12,7 @@ from fastapi.staticfiles import StaticFiles
 from starlette.middleware.base import BaseHTTPMiddleware
 
 from app.config import settings
-from app.routes import absences, admin, auth, export, importer, reports, security_keys, time_views
+from app.routes import absences, admin, auth, export, importer, reports, security_keys, system, time_views
 from app.web import (
     BASE_DIR,
     CsrfFailed,
@@ -141,6 +141,7 @@ def create_app() -> FastAPI:
     app.include_router(auth.router)
     app.include_router(time_views.router)
     app.include_router(admin.router)
+    app.include_router(system.router)
     app.include_router(export.router)
     app.include_router(security_keys.router)
     app.include_router(absences.router)

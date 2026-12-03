@@ -1,0 +1,67 @@
+{% extends "base.html" %}
+{% block title %}Einstellungen{% endblock %}
+{% block content %}
+{% if errors %}<div class="alert alert-error"><ul>{% for e in errors %}<li>{{ e }}</li>{% endfor %}</ul></div>{% endif %}
+{% if info %}<div class="alert alert-ok">{{ info }}</div>{% endif %}
+<form method="post" action="/admin/einstellungen" autocomplete="off">
+  <input type="hidden" name="csrf_token" value="{{ csrf }}">
+  {% for sec, title in sections %}
+  <div class="card">
+    <h2>{{ title }}</h2>
+    {% if sec == 'ad' %}<p class="small muted">Wird nur gelesen, nie ins AD geschrieben. Ein Dienstkonto ist nicht nötig: beim
+      <a href="/admin/ad-import">Import</a> meldest du dich mit deinem eigenen AD-Konto an.</p>{% endif %}
+    {% if sec == 'login' %}
+      <p class="small muted">Der Sicherheitsschlüssel (YubiKey) ist in beiden Fällen zusätzlich Pflicht.
+        Bei „Windows-Passwort“ melden sich alle aus dem AD übernommenen Mitarbeiter ({{ ad_users }}) mit ihrem Windows-Benutzernamen
+        und -Passwort an; ein im AD gesperrtes Konto kommt sofort nicht mehr rein. Konten ohne AD-Verknüpfung
+        (z. B. der Notfall-Admin) behalten ihr eigenes Passwort.</p>
+      {% if values.login_mode == 'ad' and not local_admins %}
+      <div class="alert alert-error">Es gibt keinen aktiven Administrator ohne AD-Verknüpfung. Lege einen lokalen Notfall-Admin an,
+        damit du auch bei einem Ausfall des Domain-Controllers noch hereinkommst.</div>{% endif %}
+    {% endif %}
+    <div class="form-grid">
+    {% for f in fields if f.section == sec %}
+      <div class="{{ 'full' if f.kind == 'choice' and sec == 'login' }}">
+        <label for="f_{{ f.key }}">{{ f.label }}</label>
+        {% if f.kind == 'choice' %}
+          <select id="f_{{ f.key }}" name="{{ f.key }}">{% for v, l in f.choices %}<option value="{{ v }}" {{ 'selected' if values[f.key] == v }}>{{ l }}</option>{% endfor %}</select>
+        {% elif f.kind == 'bool' %}
+          <label class="check"><input type="checkbox" id="f_{{ f.key }}" name="{{ f.key }}" {{ 'checked' if values[f.key] in ('true', '1', 'on', 'ja', 'yes') }}> ja</label>
+        {% elif f.kind == 'secret' %}
+          {% if secrets_possible %}
+          <input id="f_{{ f.key }}" name="{{ f.key }}" type="password" maxlength="256" autocomplete="new-password"
+                 placeholder="{{ 'gespeichert – leer lassen = unverändert' if secret_set[f.key] else 'nicht gesetzt' }}">
+          {% if secret_set[f.key] and source[f.key] == 'ui' %}<label class="check small"><input type="checkbox" name="{{ f.key }}__clear"> Passwort löschen</label>{% endif %}
+          {% else %}
+          <input id="f_{{ f.key }}" type="password" disabled placeholder="{{ 'aus .env' if secret_set[f.key] else 'ATTEST_KEY fehlt' }}">
+          <div class="small muted">Zum Speichern muss ATTEST_KEY in der .env gesetzt sein.</div>
+          {% endif %}
+        {% else %}
+          <input id="f_{{ f.key }}" name="{{ f.key }}" value="{{ values[f.key] }}" maxlength="500" placeholder="{{ f.placeholder }}"
+                 {{ 'inputmode=numeric' if f.kind == 'int' }}>
+        {% endif %}
+        {% if f.help %}<div class="small muted">{{ f.help }}</div>{% endif %}
+        {% if source[f.key] == 'env' %}<div class="small muted">Wert stammt aus der .env.</div>{% endif %}
+      </div>
+    {% endfor %}
+    </div>
+    {% if sec == 'ad' and ad_cfg.configured %}<p class="small">Suchbasis: <code>{{ ad_cfg.base_dn }}</code></p>{% endif %}
+  </div>
+  {% endfor %}
+  <div class="card row">
+    <button class="btn-primary" type="submit">Speichern</button>
+    <span class="small muted">Passwörter werden verschlüsselt gespeichert und nie wieder angezeigt. Jede Änderung steht im Protokoll.</span>
+  </div>
+</form>
+<div class="card">
+  <h2>Prüfen</h2>
+  <div class="row">
+    <form method="post" action="/admin/einstellungen/testmail" class="inline-form">
+      <input type="hidden" name="csrf_token" value="{{ csrf }}">
+      <button type="submit">Testmail an {{ me.email }} senden</button>
+    </form>
+    <a class="btn" href="/admin/ad-import">AD-Verbindung testen / Mitarbeiter übernehmen</a>
+  </div>
+  <p class="small muted">Erst speichern, dann prüfen. Der AD-Test zeigt nur eine Vorschau und legt nichts an.</p>
+</div>
+{% endblock %}

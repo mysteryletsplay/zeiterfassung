@@ -59,7 +59,8 @@ services:
       SMTP_FROM: ${SMTP_FROM:-}
       SMTP_CA_FILE: ${SMTP_CA_FILE:-}
     volumes:
-      - ./mail-ca:/mail-ca:ro  # nur nötig bei interner CA des Mailservers
+      - ./mail-ca:/mail-ca:ro  # nur nötig bei interner CA des Mailservers (alte Variante)
+      - ./ca:/ca:ro  # CA-Zertifikate der eigenen Zertifizierungsstelle (Domain-Controller, Mailserver)
     networks: [backend, frontend]
     read_only: true
     tmpfs: [/tmp]

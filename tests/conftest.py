@@ -23,7 +23,7 @@ from app.models import User, WorkSchedule  # noqa: E402
 from app.security import hash_password, login_limiter  # noqa: E402
 
 PASSWORD = "Sicheres-Passwort-123"
-TABLES = ["correction_requests", "absence_documents", "absences", "auth_sessions", "webauthn_credentials", "audit_log", "time_events", "work_schedules", "user_approvers",
+TABLES = ["system_settings", "correction_requests", "absence_documents", "absences", "auth_sessions", "webauthn_credentials", "audit_log", "time_events", "work_schedules", "user_approvers",
           "holidays", "users", "departments"]
 
 

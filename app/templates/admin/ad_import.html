@@ -1,0 +1,66 @@
+{% extends "base.html" %}
+{% block title %}Mitarbeiter aus AD übernehmen{% endblock %}
+{% block content %}
+<div class="card">
+  <h1>Mitarbeiter aus dem AD übernehmen</h1>
+  <p class="small muted">Liest einmalig die Mitglieder der AD-Gruppe <strong>{{ cfg.group or '– nicht eingetragen –' }}</strong>
+    (auch verschachtelte Gruppen) und legt sie hier an. Danach werden die Daten nur noch hier gepflegt: ein erneuter Import
+    legt nur Neue an und überschreibt nie etwas.</p>
+  {% if not cfg.configured or not cfg.group %}
+  <div class="alert alert-error">Das AD ist noch nicht eingerichtet. Bitte zuerst unter <a href="/admin/einstellungen">Einstellungen</a>
+    Domain-Controller, Domäne und AD-Gruppe eintragen.</div>
+  {% endif %}
+  {% if error %}<div class="alert alert-error">{{ error }}</div>{% endif %}
+  <form method="post" action="/admin/ad-import/vorschau" class="form-grid" autocomplete="off">
+    <input type="hidden" name="csrf_token" value="{{ csrf }}">
+    <div><label for="ad_login">Dein Windows-Benutzername</label><input id="ad_login" name="ad_login" required maxlength="254" value="{{ ad_login or '' }}" placeholder="z. B. m.mustermann"></div>
+    <div><label for="ad_password">Dein Windows-Passwort</label><input id="ad_password" name="ad_password" type="password" required maxlength="256" autocomplete="off"></div>
+    <div><button class="btn-primary" type="submit">Vorschau abrufen</button></div>
+  </form>
+  <p class="small muted">Ein Dienstkonto ist nicht nötig. Das Passwort wird nur für diese eine Abfrage benutzt und nirgends gespeichert.
+    Die Vorschau legt noch nichts an.</p>
+  <details class="small"><summary>Diese Felder müssen im AD gefüllt sein</summary>
+    <ul>{% for attr, label in required %}<li><code>{{ attr }}</code> – {{ label }}</li>{% endfor %}
+      <li>statt <code>employeeID</code> geht auch <code>employeeNumber</code></li>
+      <li>empfohlen: <code>department</code> (Abteilung) und <code>manager</code> (Vorgesetzter → wird Genehmiger)</li></ul>
+  </details>
+</div>
+
+{% if people is not none %}
+<div class="card table-wrap">
+  <h2>Vorschau: {{ people|length }} Personen in der Gruppe, {{ new_count }} neu</h2>
+  {% if people %}
+  <form method="post" action="/admin/ad-import/anlegen">
+    <input type="hidden" name="csrf_token" value="{{ csrf }}">
+    <table class="small ad-table">
+      <thead><tr><th></th><th>Name</th><th>Benutzer</th><th>Pers.-Nr.</th><th>E-Mail</th><th>Abteilung</th><th>Vorgesetzter</th><th>Eintritt</th><th>Rolle</th><th>Status</th></tr></thead>
+      <tbody>
+      {% for r in people %}{% set p = r.p %}
+        <tr class="{{ 'voided' if r.status != 'new' }}">
+          <td>{% if r.status == 'new' %}<input type="checkbox" name="sel" value="{{ loop.index0 }}" checked aria-label="übernehmen">
+              <input type="hidden" name="p_{{ loop.index0 }}" value="{{ r.data }}">{% endif %}</td>
+          <td>{{ p.last_name }}, {{ p.first_name }}</td>
+          <td>{{ p.username }}</td>
+          <td>{{ p.personnel_no }}</td>
+          <td>{{ p.email }}</td>
+          <td>{{ p.department }}</td>
+          <td>{{ p.manager_username }}</td>
+          <td>{% if r.status == 'new' %}<input type="date" name="entry_{{ loop.index0 }}" value="{{ today.isoformat() }}" required>{% endif %}</td>
+          <td>{% if r.status == 'new' %}<select name="role_{{ loop.index0 }}">{% for k, l in roles.items() %}<option value="{{ k }}" {{ 'selected' if k == r.role }}>{{ l }}</option>{% endfor %}</select>{% endif %}</td>
+          <td>{% if r.status == 'new' %}<span class="badge status-approved">neu</span>
+              {% elif r.status == 'exists' %}<span class="badge">schon vorhanden</span>
+              {% elif r.status == 'disabled' %}<span class="badge badge-off">im AD deaktiviert</span>
+              {% else %}<span class="badge status-rejected">fehlt: {{ p.missing|join(', ') }}</span>{% endif %}</td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+    <p class="small muted">Arbeitszeit wird mit Mo–Fr 8 Stunden angelegt, Urlaub mit 30 Tagen – beides danach pro Person anpassen
+      (oder per <a href="/admin/import">Excel-Import</a> Startwerte übernehmen). Vorgesetzte werden als Genehmiger eingetragen,
+      wenn sie hier ebenfalls angelegt sind.</p>
+    {% if new_count %}<button class="btn-primary" type="submit">Ausgewählte anlegen</button>{% endif %}
+  </form>
+  {% else %}<p class="muted">Die Gruppe ist leer.</p>{% endif %}
+</div>
+{% endif %}
+{% endblock %}

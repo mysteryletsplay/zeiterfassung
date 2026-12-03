@@ -122,7 +122,7 @@ def user_new_form(request: Request, ctx: Ctx = Depends(admin)):
 def _apply_user_form(ctx: Ctx, user: User | None, form) -> tuple[User | None, list[str], dict]:
     errors: list[str] = []
     v = {k: str(form.get(k, "")).strip() for k in (
-        "first_name", "last_name", "email", "username", "personnel_no", "role", "department",
+        "first_name", "last_name", "email", "username", "personnel_no", "ad_upn", "role", "department",
         "entry_date", "exit_date", "vacation_days_per_year", "balance_start_date", "opening_balance",
         "opening_vacation_days", "s_mon", "s_tue", "s_wed", "s_thu", "s_fri", "s_sat", "s_sun")}
     v["is_active"] = form.get("is_active") == "on" if user else True
@@ -135,6 +135,9 @@ def _apply_user_form(ctx: Ctx, user: User | None, form) -> tuple[User | None, li
     username = v["username"].lower()
     if not USERNAME_RE.match(username):
         errors.append("Benutzername: 2–64 Zeichen, nur a–z, 0–9, Punkt, Minus, Unterstrich")
+    ad_upn = v["ad_upn"].lower() or None
+    if ad_upn and (len(ad_upn) > 254 or not EMAIL_RE.match(ad_upn)):
+        errors.append("AD-Anmeldename: Format benutzer@firma.local")
     if v["role"] not in ROLES:
         errors.append("Rolle ungültig")
     entry = _date(v["entry_date"], "Eintrittsdatum", errors)
@@ -177,6 +180,7 @@ def _apply_user_form(ctx: Ctx, user: User | None, form) -> tuple[User | None, li
         ctx.db.add(user)
     user.first_name, user.last_name = v["first_name"], v["last_name"]
     user.email, user.username, user.personnel_no = email, username, v["personnel_no"]
+    user.ad_upn = ad_upn
     user.role, user.department = v["role"], dept
     user.entry_date, user.exit_date = entry, exit_
     user.vacation_days_per_year, user.opening_vacation_days = vac, vac_open
@@ -199,7 +203,7 @@ async def user_create(request: Request, ctx: Ctx = Depends(admin_csrf)):
             ctx.db.flush()
         except IntegrityError:
             ctx.db.rollback()
-            errors = ["Benutzername, E-Mail oder Personalnummer ist schon vergeben"]
+            errors = ["Benutzername, E-Mail, Personalnummer oder AD-Anmeldename ist schon vergeben"]
     if errors:
         return render(request, "admin/user_form.html", ctx, status_code=400, errors=errors,
                       **_form_context(ctx, user=None, v=v, approver_ids=v.get("approver_ids", set())))
@@ -212,6 +216,7 @@ async def user_create(request: Request, ctx: Ctx = Depends(admin_csrf)):
 def _user_snapshot(u: User) -> dict:
     return {
         "name": u.full_name, "username": u.username, "email": u.email, "personnel_no": u.personnel_no,
+        "ad_upn": u.ad_upn,
         "role": u.role, "department": u.department.name if u.department else None,
         "entry_date": u.entry_date, "exit_date": u.exit_date, "active": u.is_active,
         "vacation_days_per_year": u.vacation_days_per_year, "balance_start_date": u.balance_start_date,
@@ -232,7 +237,7 @@ def _load_target(ctx: Ctx, user_id: int) -> User:
 def user_edit_form(request: Request, user_id: int, ctx: Ctx = Depends(admin)):
     u = _load_target(ctx, user_id)
     v = {
-        "first_name": u.first_name, "last_name": u.last_name, "email": u.email, "username": u.username,
+        "first_name": u.first_name, "last_name": u.last_name, "email": u.email, "username": u.username, "ad_upn": u.ad_upn or "",
         "personnel_no": u.personnel_no, "role": u.role,
         "department": u.department.name if u.department else "",
         "entry_date": u.entry_date.isoformat(), "exit_date": u.exit_date.isoformat() if u.exit_date else "",
@@ -260,7 +265,7 @@ async def user_update(request: Request, user_id: int, ctx: Ctx = Depends(admin_c
             ctx.db.flush()
         except IntegrityError:
             ctx.db.rollback()
-            errors = ["Benutzername, E-Mail oder Personalnummer ist schon vergeben"]
+            errors = ["Benutzername, E-Mail, Personalnummer oder AD-Anmeldename ist schon vergeben"]
     if errors:
         ctx.db.rollback()
         u = _load_target(ctx, user_id)

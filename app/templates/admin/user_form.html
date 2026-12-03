@@ -18,6 +18,8 @@
         <div><label for="personnel_no">Personalnummer</label><input id="personnel_no" name="personnel_no" value="{{ v.personnel_no or '' }}" required maxlength="32"></div>
         <div><label for="email">Dienstliche E-Mail</label><input id="email" name="email" type="email" value="{{ v.email or '' }}" required maxlength="254"></div>
         <div><label for="username">Benutzername (wie im AD)</label><input id="username" name="username" value="{{ v.username or '' }}" required maxlength="64" autocomplete="off"></div>
+        <div><label for="ad_upn">AD-Anmeldename (UPN)</label><input id="ad_upn" name="ad_upn" value="{{ v.ad_upn or '' }}" maxlength="254" autocomplete="off" placeholder="z. B. m.muster@firma.local">
+          <div class="small muted">Leer = eigenes Passwort der Zeiterfassung (z. B. Notfall-Admin). Gefüllt = bei aktiver Windows-Anmeldung zählt das Windows-Passwort.</div></div>
         <div><label for="department">Abteilung</label>
           <input id="department" name="department" list="departments" value="{{ v.department or '' }}" maxlength="120">
           <datalist id="departments">{% for d in departments %}<option value="{{ d.name }}">{% endfor %}</datalist></div>
