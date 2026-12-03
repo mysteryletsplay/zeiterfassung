@@ -179,3 +179,67 @@ def test_report_visibility_and_export(make, db):
     ws = load_workbook(io.BytesIO(r.content)).active
     names = [ws.cell(i, 2).value for i in range(2, ws.max_row + 1)]
     assert "Test" in names and "Krankheitstage" in [c.value for c in ws[1]]
+
+
+def _next_weekday_year(month: int, day: int) -> int:
+    y = date.today().year + 1
+    while date(y, month, day).weekday() >= 5:
+        y += 1
+    return y
+
+
+def test_half_free_day_halves_target_and_vacation(make, db):
+    from app.absences import charged_days
+    from app.models import Absence
+    make("perso", role="hr")
+    emp = make("tom", entry=date(2020, 1, 1))
+    yy = _next_weekday_year(12, 24)
+    d = date(yy, 12, 24)
+    b = login("perso")
+    r = b.post("/admin/freie-tage", {"day": d.isoformat(), "name": "Heiligabend", "umfang": "halb"},
+               csrf_from="/admin/freie-tage")
+    assert r.status_code == 303
+    res = day_results(db, emp, d, d)[0]
+    assert res.target_minutes == 240 and res.half_free == "Heiligabend" and res.holiday is None
+    # Urlaub an einem halb freien Tag kostet 0,5 Tage, halber Urlaub dort ebenfalls 0,5
+    for half in (False, True):
+        a = Absence(user_id=emp.id, kind="vacation", start_date=d, end_date=d, half_day=half)
+        a.user = emp
+        assert charged_days(db, a) == [(d, 0.5)]
+    db.add(Absence(user_id=emp.id, kind="vacation", start_date=d, end_date=d, half_day=True, status="approved"))
+    db.commit()
+    assert day_results(db, emp, d, d)[0].target_minutes == 0  # Rest des Tages per Urlaub frei
+    # doppelter Eintrag und gesetzlicher Feiertag werden abgelehnt
+    assert b.post("/admin/freie-tage", {"day": d.isoformat(), "name": "x", "umfang": "ganz"},
+                  csrf_from="/admin/freie-tage").status_code == 400
+    assert b.post("/admin/freie-tage", {"day": f"{yy}-12-25", "name": "x"},
+                  csrf_from="/admin/freie-tage").status_code == 400
+    assert "halber Tag frei" in b.get(f"/admin/freie-tage?jahr={yy}").text
+
+
+def test_christmas_quick_action(make, db):
+    from app.models import Holiday
+    make("perso", role="hr")
+    b = login("perso")
+    yy = 2027  # 24.12. Freitag, 31.12. Freitag
+    assert b.post("/admin/freie-tage/weihnachten", {"jahr": str(yy)}, csrf_from="/admin/freie-tage").status_code == 303
+    assert b.post("/admin/freie-tage/weihnachten", {"jahr": str(yy)}, csrf_from="/admin/freie-tage").status_code == 303
+    days = {(h.day, h.half_day) for h in db.scalars(select(Holiday))}
+    assert days == {(date(yy, 12, 24), True), (date(yy, 12, 31), True)}
+    b2 = login("perso")
+    assert b2.post("/admin/freie-tage/weihnachten", {"jahr": "2026"}, csrf_from="/admin/freie-tage").status_code == 303
+    assert (date(2026, 12, 24), True) in {(h.day, h.half_day) for h in db.scalars(select(Holiday))}
+
+
+def test_full_free_day_costs_no_vacation(make, db):
+    from app.absences import charged_days
+    from app.models import Absence, Holiday
+    emp = make("tom", entry=date(2020, 1, 1))
+    yy = _next_weekday_year(5, 15)
+    d = date(yy, 5, 15)
+    db.add(Holiday(state="BW", day=d, name="Brückentag", half_day=False))
+    db.commit()
+    a = Absence(user_id=emp.id, kind="vacation", start_date=d, end_date=d)
+    a.user = emp
+    assert charged_days(db, a) == []
+    assert day_results(db, emp, d, d)[0].target_minutes == 0

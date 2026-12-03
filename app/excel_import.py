@@ -228,5 +228,6 @@ def parse(data: bytes) -> ParsedFile:
         for d in md.days:
             if d.code == "f" and d.day not in public_holidays("BW", year):
                 pf.warnings.append(f"{d.day.strftime('%d.%m.%Y')}: als Feiertag (f) markiert, ist aber kein "
-                                   "gesetzlicher Feiertag in BW - wird nicht übernommen")
+                                   "gesetzlicher Feiertag in BW - bitte unter „Freie Tage“ als ganzen oder "
+                                   "halben freien Tag eintragen")
     return pf

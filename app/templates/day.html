@@ -5,7 +5,7 @@
   <div class="row spread">
     <div>
       <h1>{{ day|date_de }}</h1>
-      <div class="muted">{{ target.full_name }}{% if result.holiday %} · <span class="badge badge-holiday">{{ result.holiday }}</span>{% endif %}</div>
+      <div class="muted">{{ target.full_name }}{% if result.holiday %} · <span class="badge badge-holiday">{{ result.holiday }}</span>{% endif %}{% if result.half_free %} · <span class="badge badge-half">{{ result.half_free }} (½ frei)</span>{% endif %}</div>
     </div>
     <a class="btn" href="{{ '/monat' if target.id == me.id else '/mitarbeiter/' ~ target.id ~ '/monat' }}?jahr={{ day.year }}&amp;monat={{ day.month }}">Zum Monat</a>
   </div>

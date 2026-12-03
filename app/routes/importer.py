@@ -149,26 +149,55 @@ def free_days(request: Request, ctx: Ctx = Depends(staff)):
                   legal=sorted(public_holidays(settings.default_state, year).items()))
 
 
+def _add_free_day(request: Request, ctx: Ctx, d: date, name: str, half: bool) -> str | None:
+    """Legt einen betrieblich freien Tag an. Gibt eine Fehlermeldung zurück oder None."""
+    from app.holidays import public_holidays
+    if d in public_holidays(settings.default_state, d.year):
+        return f"{d.strftime('%d.%m.%Y')} ist ohnehin ein gesetzlicher Feiertag."
+    exists = ctx.db.scalar(select(Holiday).where(Holiday.state == settings.default_state, Holiday.day == d))
+    if exists is not None:
+        return f"Für den {d.strftime('%d.%m.%Y')} gibt es schon einen Eintrag."
+    h = Holiday(state=settings.default_state, day=d, name=name, half_day=half)
+    ctx.db.add(h)
+    ctx.db.flush()
+    write_audit(ctx.db, "free_day_add", actor_id=ctx.user.id, entity_type="holiday", entity_id=h.id,
+                ip=client_ip(request), details={"day": d.isoformat(), "name": name, "half_day": half})
+    return None
+
+
 @router.post("/freie-tage")
 def free_day_add(request: Request, day: str = Form(...), name: str = Form(..., max_length=100),
-                 ctx: Ctx = Depends(staff_csrf)):
+                 umfang: str = Form("ganz"), ctx: Ctx = Depends(staff_csrf)):
     try:
         d = date.fromisoformat(day)
     except ValueError:
         raise Forbidden()
+    if umfang not in ("ganz", "halb"):
+        raise Forbidden()
     name = name.strip()[:100] or "Betrieblich frei"
-    h = Holiday(state=settings.default_state, day=d, name=name)
-    ctx.db.add(h)
     try:
-        ctx.db.flush()
+        err = _add_free_day(request, ctx, d, name, umfang == "halb")
     except IntegrityError:
         ctx.db.rollback()
+        err = "Für diesen Tag gibt es schon einen Eintrag."
+    if err:
+        ctx.db.rollback()
         return render(request, "error.html", ctx, status_code=400, title="Nicht gespeichert",
-                      message="Für diesen Tag gibt es schon einen Eintrag.", back=f"/admin/freie-tage?jahr={d.year}")
-    write_audit(ctx.db, "free_day_add", actor_id=ctx.user.id, entity_type="holiday", entity_id=h.id,
-                ip=client_ip(request), details={"day": d.isoformat(), "name": name})
+                      message=err, back=f"/admin/freie-tage?jahr={d.year}")
     ctx.db.commit()
     return RedirectResponse(f"/admin/freie-tage?jahr={d.year}&ok=saved", status_code=303)
+
+
+@router.post("/freie-tage/weihnachten")
+def free_day_christmas(request: Request, jahr: int = Form(...), ctx: Ctx = Depends(staff_csrf)):
+    """Schnellauswahl: Heiligabend und Silvester als halbe freie Tage (sofern Arbeitstag und noch nicht eingetragen)."""
+    if not 2000 <= jahr <= 2100:
+        raise Forbidden()
+    for d, name in ((date(jahr, 12, 24), "Heiligabend"), (date(jahr, 12, 31), "Silvester")):
+        if d.weekday() < 5:
+            _add_free_day(request, ctx, d, name, True)  # schon vorhanden -> übersprungen
+    ctx.db.commit()
+    return RedirectResponse(f"/admin/freie-tage?jahr={jahr}&ok=saved", status_code=303)
 
 
 @router.post("/freie-tage/{holiday_id}/entfernen")
@@ -177,7 +206,7 @@ def free_day_remove(request: Request, holiday_id: int, ctx: Ctx = Depends(staff_
     if h is None:
         raise Forbidden()
     write_audit(ctx.db, "free_day_remove", actor_id=ctx.user.id, entity_type="holiday", entity_id=h.id,
-                ip=client_ip(request), details={"day": h.day.isoformat(), "name": h.name})
+                ip=client_ip(request), details={"day": h.day.isoformat(), "name": h.name, "half_day": h.half_day})
     year = h.day.year
     ctx.db.delete(h)
     ctx.db.commit()

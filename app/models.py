@@ -175,6 +175,8 @@ class Holiday(Base):
     state: Mapped[str] = mapped_column(String(2))
     day: Mapped[date] = mapped_column(Date)
     name: Mapped[str] = mapped_column(String(100))
+    # True = halber Tag frei (Soll halbiert), False = ganzer Tag frei
+    half_day: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
 
 
 class WebAuthnCredential(Base):

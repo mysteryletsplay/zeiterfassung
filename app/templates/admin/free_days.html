@@ -9,13 +9,17 @@
       <a class="btn" href="/admin/freie-tage?jahr={{ year + 1 }}">{{ year + 1 }} ›</a>
     </div>
   </div>
-  <p class="small muted">Zusätzlich zu den gesetzlichen Feiertagen. An diesen Tagen ist das Soll für alle 0 (wie an einem Feiertag). Beispiel: 24.12. und 31.12.</p>
+  <p class="small muted">Tage, die der Arbeitgeber freiwillig (bezahlt) für alle freigibt – zusätzlich zu den gesetzlichen Feiertagen.
+    <strong>Ganzer Tag:</strong> Soll 0, wie an einem Feiertag, kostet keinen Urlaub.
+    <strong>Halber Tag:</strong> Soll halbiert (z. B. 4 statt 8 Stunden); Urlaub an diesem Tag kostet nur 0,5 Tage.
+    Änderungen gelten sofort für alle Salden, auch rückwirkend.</p>
   {% if days %}
   <table class="small">
-    <thead><tr><th>Datum</th><th>Bezeichnung</th><th></th></tr></thead>
+    <thead><tr><th>Datum</th><th>Bezeichnung</th><th>Umfang</th><th></th></tr></thead>
     <tbody>
     {% for h in days %}
       <tr><td>{{ h.day|date_de }}</td><td>{{ h.name }}</td>
+        <td><span class="badge {{ 'badge-half' if h.half_day else 'badge-holiday' }}">{{ 'halber Tag frei' if h.half_day else 'ganzer Tag frei' }}</span></td>
         <td class="right"><form method="post" action="/admin/freie-tage/{{ h.id }}/entfernen" class="inline-form" data-confirm="Freien Tag entfernen? Das Soll an diesem Tag ändert sich für alle.">
           <input type="hidden" name="csrf_token" value="{{ csrf }}"><button class="btn-link" type="submit">Entfernen</button></form></td></tr>
     {% endfor %}
@@ -25,8 +29,15 @@
   <form method="post" action="/admin/freie-tage" class="form-grid">
     <input type="hidden" name="csrf_token" value="{{ csrf }}">
     <div><label for="day">Datum</label><input id="day" name="day" type="date" required></div>
-    <div><label for="name">Bezeichnung</label><input id="name" name="name" maxlength="100" placeholder="z. B. Heiligabend" required></div>
+    <div><label for="name">Bezeichnung</label><input id="name" name="name" maxlength="100" placeholder="z. B. Brückentag" required></div>
+    <div><label for="umfang">Umfang</label>
+      <select id="umfang" name="umfang"><option value="ganz">ganzer Tag frei</option><option value="halb">halber Tag frei</option></select></div>
     <div><button class="btn-primary" type="submit">Hinzufügen</button></div>
+  </form>
+  <form method="post" action="/admin/freie-tage/weihnachten" class="inline-form">
+    <input type="hidden" name="csrf_token" value="{{ csrf }}"><input type="hidden" name="jahr" value="{{ year }}">
+    <button type="submit">24.12. und 31.12.{{ ' ' }}{{ year }} als halbe Tage eintragen</button>
+    <span class="small muted">(nur Werktage Mo–Fr; schon eingetragene Tage bleiben unverändert)</span>
   </form>
 </div>
 <div class="card">

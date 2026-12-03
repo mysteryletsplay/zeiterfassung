@@ -19,14 +19,14 @@
 <div class="card table-wrap">
   <table class="calendar">
     <thead><tr><th class="cal-name">Name</th>
-      {% for d in days %}<th class="cal-day {{ 'weekend' if d.weekday() >= 5 }} {{ 'holiday' if d in holidays }} {{ 'today' if d == today }}" title="{{ holidays.get(d, '') }}">{{ WEEKDAYS[d.weekday()][0] }}<br>{{ d.day }}</th>{% endfor %}
+      {% for d in days %}<th class="cal-day {{ 'weekend' if d.weekday() >= 5 }} {{ 'holiday' if d in holidays }} {{ 'half-free' if d in half_free }} {{ 'today' if d == today }}" title="{{ holidays.get(d) or (half_free[d] ~ ' (½ frei)' if d in half_free else '') }}">{{ WEEKDAYS[d.weekday()][0] }}<br>{{ d.day }}</th>{% endfor %}
     </tr></thead>
     <tbody>
     {% for u, cells in rows %}
       <tr>
         <td class="cal-name nowrap">{% if u.id in manage %}<a href="/mitarbeiter/{{ u.id }}/abwesenheiten?jahr={{ first.year }}">{{ u.full_name }}</a>{% elif u.id == me.id %}<a href="/abwesenheiten?jahr={{ first.year }}">{{ u.full_name }}</a>{% else %}{{ u.full_name }}{% endif %}</td>
         {% for d in days %}{% set c = cells.get(d) %}
-        <td class="cal-day {{ 'weekend' if d.weekday() >= 5 }} {{ 'holiday' if d in holidays }} {{ 'today' if d == today }}">{% if c %}<span class="cal-cell {{ c[0] }}" title="{{ c[1] }}">{{ 'A' if c[0] == 'absent' else kind_labels[c[0].split()[0]][0] }}</span>{% endif %}</td>
+        <td class="cal-day {{ 'weekend' if d.weekday() >= 5 }} {{ 'holiday' if d in holidays }} {{ 'half-free' if d in half_free }} {{ 'today' if d == today }}">{% if c %}<span class="cal-cell {{ c[0] }}" title="{{ c[1] }}">{{ 'A' if c[0] == 'absent' else kind_labels[c[0].split()[0]][0] }}</span>{% endif %}</td>
         {% endfor %}
       </tr>
     {% endfor %}

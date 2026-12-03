@@ -59,14 +59,27 @@ def to_calc(events: list[TimeEvent]) -> list[Event]:
     return [Event(e.kind, e.ts, e.id) for e in events if e.voided_at is None]
 
 
+def _company_days(db: Session, state: str, start: date, end: date) -> list[Holiday]:
+    return list(db.scalars(select(Holiday).where(Holiday.state == state, Holiday.day.between(start, end))))
+
+
 def holidays_for(db: Session, state: str, start: date, end: date) -> dict[date, str]:
+    """Ganztägig freie Tage: gesetzliche Feiertage + vom Arbeitgeber ganz freigegebene Tage."""
     days: dict[date, str] = {}
     for y in range(start.year, end.year + 1):
         days.update(public_holidays(state, y))
-    # zusätzliche betriebliche Tage aus der Datenbank
-    for h in db.scalars(select(Holiday).where(Holiday.state == state, Holiday.day.between(start, end))):
-        days[h.day] = h.name
+    for h in _company_days(db, state, start, end):
+        if not h.half_day:
+            days[h.day] = h.name
     return days
+
+
+def half_days_for(db: Session, state: str, start: date, end: date) -> dict[date, str]:
+    """Vom Arbeitgeber halb freigegebene Tage (z. B. Heiligabend, Silvester): Soll wird halbiert."""
+    legal = {}
+    for y in range(start.year, end.year + 1):
+        legal.update(public_holidays(state, y))
+    return {h.day: h.name for h in _company_days(db, state, start, end) if h.half_day and h.day not in legal}
 
 
 def load_absences(db: Session, user_id: int, start: date, end: date,
@@ -100,6 +113,7 @@ def day_results(db: Session, user: User, start: date, end: date, now: datetime |
         start, end, events,
         schedules=user.schedules,
         holidays=holidays_for(db, user.state, start, end),
+        half_days=half_days_for(db, user.state, start, end),
         tz=TZ,
         entry_date=user.entry_date,
         exit_date=user.exit_date,

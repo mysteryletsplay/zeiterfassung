@@ -47,6 +47,8 @@ def _segments_text(r: DayResult) -> str:
 
 def _notes(r: DayResult) -> list[str]:
     notes = [r.holiday] if r.holiday else []
+    if r.half_free:
+        notes.append(f"{r.half_free} (halber Tag frei)")
     if r.absence:
         notes.append(ABSENCE_LABELS[r.absence] + (" (halber Tag)" if r.absence_half else ""))
     return notes + r.warnings

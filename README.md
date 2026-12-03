@@ -20,7 +20,7 @@ Webbasierte Zeiterfassung für den Betrieb auf dem eigenen Server. Mitarbeiter s
 | Team-Kalender | Monatsansicht. Kollegen der Abteilung sehen nur „abwesend“, Vorgesetzte und Personal sehen die Art. |
 | Korrekturanträge | Stempel vergessen oder falsch? Der Mitarbeiter beantragt auf der Tagesseite „Nachtragen“ oder „Stornieren“ (mit Grund, bis 90 Tage zurück). Vorgesetzte bekommen eine E-Mail und genehmigen unter „Anträge“ – erst dann ändert sich die Zeit. |
 | Excel-Import | Übernimmt aus der bisherigen Zeitsaldo-Excel je Mitarbeiter Saldo zum Monatsende, Resturlaub, Arbeitszeitmodell und Abwesenheiten (u/k/g/s/e) – mit Vorschau. |
-| Freie Tage | Betrieblich freie Tage (z. B. 24.12./31.12.) zusätzlich zu den gesetzlichen Feiertagen. |
+| Freie Tage | Tage, die der Arbeitgeber freiwillig für alle freigibt – **ganzer Tag** (Soll 0, kostet keinen Urlaub) oder **halber Tag** (Soll halbiert, Urlaub kostet dort 0,5 Tage). Schnellknopf für 24.12./31.12. als halbe Tage. Nur Personal/Admin; jede Änderung im Protokoll und sofort (auch rückwirkend) in allen Salden. |
 | Auswertung | Jahresübersicht je Mitarbeiter: Ist/Soll, Saldo, Urlaub, Gleitzeittage, Krankheitstage (nur Personal/Admin), Hinweise nach ArbZG. Als Seite und Excel. Vorgesetzte sehen ihr Team. |
 | Export | Monatsnachweis je Mitarbeiter als Excel und CSV (mit Abwesenheiten), Monatsübersicht aller Mitarbeiter als Excel inkl. Urlaubs-, Krankheits- und Gleitzeittagen. |
 | Protokoll | Jede Aktion (Login, Stempel, Korrektur, Export, Änderung) im manipulationssicheren Protokoll. |
@@ -235,7 +235,7 @@ Atteste sind Gesundheitsdaten (Art. 9 DSGVO) und werden deshalb besonders gesch�
 - Der Saldo wird **wie in der Excel** nachgerechnet: Ein Tag zählt erst mit eingetragener Pause, „g“ zählt 0 Stunden gegen das Soll, u/k/f/e/s zählen weder Ist noch Soll, ein von Hand überschriebener „Übertrag Vormonat“ wird berücksichtigt. Die Vorschau zeigt je Monat den nachgerechneten Saldo und den Wert, den Excel zuletzt angezeigt hat; Abweichungen sind rot markiert.
 - Übernommen werden: „Zeiterfassung zählt ab“ (Tag nach dem Stichtag), Start-Saldo, Resturlaub (Anspruch + Übertrag laut Urlaubsblatt minus „u“-Tage bis zum Stichtag), Urlaubstage pro Jahr, Arbeitszeitmodell (Mo–Fr) und die Abwesenheiten als genehmigte Einträge. Alle Werte lassen sich in der Vorschau ändern.
 - **Nicht** übernommen werden die einzelnen Kommen/Gehen-Zeiten der Vergangenheit (die Excel kennt keine Pausenzeitpunkte). Die Excel-Dateien deshalb als Nachweis aufbewahren.
-- „f“ an Tagen, die kein gesetzlicher Feiertag sind (z. B. 24.12./31.12.), wird als Hinweis angezeigt. Sind diese Tage bei euch frei, unter **Auswertung → Freie Tage** eintragen.
+- „f“ an Tagen, die kein gesetzlicher Feiertag sind (z. B. 24.12./31.12.), wird als Hinweis angezeigt. Diese Tage unter **Auswertung → Freie Tage** als halbe (oder ganze) freie Tage eintragen.
 
 ### Noch offene Entscheidungen (als Einstellung vorhanden)
 
@@ -244,7 +244,7 @@ Atteste sind Gesundheitsdaten (Art. 9 DSGVO) und werden deshalb besonders gesch�
 | Überstunden verfallen zum Jahresende? | **Noch offen.** Schalter `OVERTIME_EXPIRES_YEAR_END`, Standard: kein Verfall. Ein Verfall sollte im Arbeitsvertrag bzw. in einer Betriebsvereinbarung geregelt sein. |
 | Resturlaub verfällt zum 31.03.? | Vorläufig **ja** (`VACATION_CARRYOVER_UNTIL=03-31`). Achtung: Nach der Rechtsprechung (BAG 2019) verfällt Urlaub nur, wenn der Arbeitgeber rechtzeitig darauf hingewiesen hat. Das Programm zeigt den drohenden Verfall auf dem Dashboard an; den formalen Hinweis bitte zusätzlich schriftlich geben. |
 | Halbe Urlaubstage | Vorläufig **ja** (`ALLOW_HALF_DAYS=true`) |
-| 24.12. und 31.12. | In der bisherigen Excel als „f“ eingetragen, gesetzlich aber Arbeitstage. Wenn sie frei sind: unter „Freie Tage“ eintragen. Halbe freie Tage gibt es dort nicht – sind sie nur halbtags frei, als halben Urlaubs- oder Gleitzeittag erfassen. |
+| 24.12. und 31.12. | Bei euch halbe Arbeitstage. Einmal je Jahr unter **Auswertung → Freie Tage** mit dem Knopf „24.12. und 31.12. als halbe Tage eintragen“ anlegen (fällt einer auf ein Wochenende, wird er übersprungen). |
 | Mailserver | Wird später von Hand eingetragen (siehe „E-Mail-Benachrichtigungen“) |
 
 ## Active Directory (zum Schluss)

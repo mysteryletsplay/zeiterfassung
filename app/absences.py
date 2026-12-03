@@ -13,6 +13,7 @@ from app.audit import write_audit
 from app.config import settings
 from app.models import Absence, User
 from app.services import (
+    half_days_for,
     holidays_for,
     is_approver_of,
     load_absences,
@@ -61,16 +62,18 @@ def fmt_days(x: float) -> str:
 
 # ---------------------------------------------------------------- Arbeitstage & Urlaubskonto
 
-def workdays(db: Session, user: User, start: date, end: date) -> list[date]:
-    """Tage mit Soll > 0 laut Arbeitszeitmodell, ohne Feiertage, innerhalb der Beschäftigung."""
+def workdays(db: Session, user: User, start: date, end: date) -> list[tuple[date, float]]:
+    """Arbeitstage mit Anteil: Soll > 0 laut Arbeitszeitmodell, ohne Feiertage, innerhalb der
+    Beschäftigung. Halb freie Tage (z. B. Heiligabend) zählen 0,5."""
     hol = holidays_for(db, user.state, start, end)
+    half = half_days_for(db, user.state, start, end)
     out = []
     d = start
     while d <= end:
         employed = d >= user.entry_date and (user.exit_date is None or d <= user.exit_date)
         sched = schedule_for(d, user.schedules)
         if employed and d not in hol and sched is not None and sched.minutes_for_weekday(d.weekday()) > 0:
-            out.append(d)
+            out.append((d, 0.5 if d in half else 1.0))
         d += timedelta(days=1)
     return out
 
@@ -97,8 +100,9 @@ def charged_days(db: Session, absence: Absence, *, year: int | None = None,
             return []
     if sick is None:
         sick = _sick_days(db, user, start, end) if absence.kind != "sick" else set()
-    value = 0.5 if absence.half_day else 1.0
-    return [(d, value) for d in workdays(db, user, start, end) if d not in sick]
+    # Halbtags-Abwesenheit kostet 0,5 Tage; an einem halb freien Tag (z. B. Heiligabend) ebenfalls 0,5
+    cap = 0.5 if absence.half_day else 1.0
+    return [(d, min(cap, f)) for d, f in workdays(db, user, start, end) if d not in sick]
 
 
 def day_count(db: Session, absence: Absence) -> float:

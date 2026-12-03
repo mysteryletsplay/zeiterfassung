@@ -10,7 +10,7 @@
       {% else %}<span class="badge badge-off">Nicht eingestempelt</span>{% endif %}
     </div>
     <div class="clock" id="clock" data-tz="{{ tz.key }}">--:--:--</div>
-    <div class="muted">{{ today|date_de }}{% if today_r.holiday %} · <span class="badge badge-holiday">{{ today_r.holiday }}</span>{% endif %}{% if today_r.absence %} · <span class="badge cal-{{ today_r.absence }}">{{ absence_labels[today_r.absence] }}{{ ' ½' if today_r.absence_half }}</span>{% endif %}</div>
+    <div class="muted">{{ today|date_de }}{% if today_r.holiday %} · <span class="badge badge-holiday">{{ today_r.holiday }}</span>{% endif %}{% if today_r.half_free %} · <span class="badge badge-half">{{ today_r.half_free }} (½ frei)</span>{% endif %}{% if today_r.absence %} · <span class="badge cal-{{ today_r.absence }}">{{ absence_labels[today_r.absence] }}{{ ' ½' if today_r.absence_half }}</span>{% endif %}</div>
 
     {% if error %}<div class="alert alert-error">Dieser Stempel ist gerade nicht möglich. Die Seite zeigt jetzt den aktuellen Stand.</div>{% endif %}
 
@@ -103,7 +103,7 @@
         {% for r in week %}
           <tr class="{{ 'today' if r.day == today }} {{ 'weekend' if r.day.weekday() >= 5 }} {{ 'holiday' if r.holiday }}">
             <td><a href="/mitarbeiter/{{ me.id }}/tag/{{ r.day.isoformat() }}">{{ WEEKDAYS[r.day.weekday()] }} {{ r.day.strftime('%d.%m.') }}</a>
-              {% if r.holiday %}<span class="badge badge-holiday">{{ r.holiday }}</span>{% endif %}
+              {% if r.holiday %}<span class="badge badge-holiday">{{ r.holiday }}</span>{% endif %}{% if r.half_free %} <span class="badge badge-half">{{ r.half_free }} (½ frei)</span>{% endif %}
               {% if r.absence %}<span class="badge cal-{{ r.absence }}">{{ absence_labels[r.absence] }}{{ ' ½' if r.absence_half }}</span>{% endif %}
               {% if r.warnings and r.day != today %}<span class="badge badge-warn">!</span>{% endif %}</td>
             <td class="num">{{ r.net_minutes|hm }}</td>

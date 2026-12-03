@@ -47,7 +47,7 @@
         <td class="num">{{ r.net_minutes|hm if r.work_minutes else '' }}</td>
         <td class="num">{{ r.target_minutes|hm if r.target_minutes else '' }}</td>
         <td class="num {{ 'pos' if r.diff_minutes > 0 else ('neg' if r.diff_minutes < 0) }}">{{ r.diff_minutes|hm_signed if (r.day < today and r.diff_minutes) else '' }}</td>
-        <td class="small">{% if r.holiday %}<span class="badge badge-holiday">{{ r.holiday }}</span>{% endif %}
+        <td class="small">{% if r.holiday %}<span class="badge badge-holiday">{{ r.holiday }}</span>{% endif %}{% if r.half_free %} <span class="badge badge-half">{{ r.half_free }} (½ frei)</span>{% endif %}
           {% if r.absence %}<span class="badge cal-{{ r.absence }}">{{ absence_labels[r.absence] }}{{ ' ½' if r.absence_half }}</span>{% endif %}
           {% if r.warnings %}<ul class="warn-list">{% for w in r.warnings %}<li>{{ w }}</li>{% endfor %}</ul>{% endif %}</td>
       </tr>

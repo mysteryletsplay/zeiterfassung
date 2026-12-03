@@ -31,7 +31,7 @@ from app.absences import (
 from app.attest import AttestError
 from app.config import settings
 from app.models import Absence, AbsenceDocument, User
-from app.services import holidays_for, is_approver_of, local_today, team_of
+from app.services import half_days_for, holidays_for, is_approver_of, local_today, team_of
 from app.web import Ctx, Forbidden, client_ip, csrf_protected, current, render
 
 router = APIRouter()
@@ -296,8 +296,9 @@ def team_calendar(request: Request, ctx: Ctx = Depends(current)):
     users = calendar_users(ctx)
     rows = calendar_rows(ctx.db, ctx.user, users, first, last)
     holidays = holidays_for(ctx.db, settings.default_state, first, last)
+    half_free = half_days_for(ctx.db, settings.default_state, first, last)
     return render(
-        request, "calendar.html", ctx, days=days, rows=rows, holidays=holidays, first=first, today=today,
+        request, "calendar.html", ctx, days=days, rows=rows, holidays=holidays, half_free=half_free, first=first, today=today,
         prev_m=(first - timedelta(days=1)).replace(day=1), next_m=last + timedelta(days=1),
         kind_labels=KIND_LABELS,
         manage={u.id for u in users if can_manage(ctx.user, u) or is_approver_of(ctx.user, u)},
