@@ -139,3 +139,37 @@ code.hash { font-size: .75rem; color: var(--muted); }
   .kpis .kpi { font-size: 1.25rem; }
   .userbox { width: 100%; justify-content: space-between; }
 }
+
+/* Abwesenheiten */
+.grid-4 { grid-template-columns: repeat(4, 1fr); }
+.grid-2-even { grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); margin-top: 1rem; }
+.grid-2-even > .card + .card { margin-top: 0; }
+label.check { display: flex; align-items: center; gap: .4rem; margin-top: 1.7rem; color: var(--text); }
+.cal-vacation, .cal-cell.vacation { background: #dff3ea; color: #18684a; }
+.cal-flextime, .cal-cell.flextime { background: #e6eefc; color: #2f4f9e; }
+.cal-sick, .cal-cell.sick { background: #fde7e4; color: #a3322a; }
+.cal-school, .cal-cell.school { background: #f1e8fb; color: #6a3aa0; }
+.cal-parental, .cal-cell.parental { background: #fff1d9; color: #7a4f10; }
+.cal-cell.absent { background: #e9edf1; color: var(--muted); }
+.cal-cell { display: inline-block; min-width: 1.5rem; padding: .1rem .2rem; border-radius: 4px; text-align: center; font-weight: 600; font-size: .8rem; }
+.cal-cell.pending { background: repeating-linear-gradient(45deg, #fff, #fff 3px, #e7f2ed 3px, #e7f2ed 6px); border: 1px dashed #18684a; }
+.legend { display: flex; flex-wrap: wrap; gap: .4rem; align-items: center; }
+table.calendar th, table.calendar td { padding: .25rem .15rem; text-align: center; border-left: 1px solid var(--line); font-size: .8rem; }
+table.calendar th.cal-name, table.calendar td.cal-name { text-align: left; position: sticky; left: 0; background: var(--card); padding: .35rem .6rem; z-index: 1; }
+table.calendar .weekend { background: #f3f5f7; }
+table.calendar .holiday { background: #e8eefc; }
+table.calendar th.today { background: var(--primary-soft); color: var(--primary-dark); }
+.status-requested { background: var(--break-soft); color: #7a4f10; }
+.status-approved { background: var(--primary-soft); color: var(--primary-dark); }
+.status-rejected, .status-cancelled { background: #eef1f4; color: var(--muted); }
+.request { border-top: 1px solid var(--line); padding: 1rem 0; }
+.decide-form, .upload-form { display: flex; gap: .5rem; flex-wrap: wrap; margin-top: .6rem; align-items: center; }
+.decide-form input { flex: 1; min-width: 200px; }
+.upload-form input[type=file] { max-width: 220px; padding: .2rem; font-size: .8rem; }
+.nav-count { background: var(--danger); color: #fff; border-radius: 999px; padding: 0 .4rem; font-size: .75rem; margin-left: .2rem; }
+@media (max-width: 760px) { .grid-4 { grid-template-columns: repeat(2, 1fr); } }
+.grid-2-even + .card { margin-top: 1rem; }
+table.calendar { table-layout: fixed; min-width: 900px; }
+table.calendar th.cal-name { width: 11rem; }
+table.calendar td.cal-name { overflow: hidden; text-overflow: ellipsis; }
+.upcoming { list-style: none; padding: 0; margin: .75rem 0 0; } .upcoming li { padding: .2rem 0; }

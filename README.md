@@ -1,8 +1,8 @@
 # Zeiterfassung (on-premise)
 
-Webbasierte Zeiterfassung für den Betrieb auf dem eigenen Server. Mitarbeiter stempeln im Browser (PC oder Handy), Vorgesetzte sehen ihr Team, die Verwaltung pflegt Mitarbeiter und exportiert Monatsnachweise.
+Webbasierte Zeiterfassung für den Betrieb auf dem eigenen Server. Mitarbeiter stempeln im Browser (PC oder Handy), beantragen Urlaub und melden sich krank. Vorgesetzte genehmigen und sehen ihr Team, die Personalabteilung verwaltet Abwesenheiten und Atteste, die Verwaltung pflegt Mitarbeiter und exportiert Monatsnachweise.
 
-## Stand: Phase 1
+## Stand: Phase 2
 
 | Bereich | Enthalten |
 |---|---|
@@ -10,10 +10,15 @@ Webbasierte Zeiterfassung für den Betrieb auf dem eigenen Server. Mitarbeiter s
 | Berechnung | Minutengenau. Soll/Ist je Tag, Woche, Monat. Überstunden-Saldo mit Startwert aus Excel. Feiertage Baden-Württemberg automatisch. Arbeitszeitmodelle mit Gültig-ab-Datum (z. B. Wechsel auf Teilzeit). |
 | Pausen (§ 4 ArbZG) | Gestempelte Pausen zählen. Fehlt Pause, wird nur so viel automatisch abgezogen wie nötig (6:10 h ohne Pause → 6:00 h). Pausen unter 15 Min zählen nicht. Abschaltbar. |
 | Hinweise | Pause zu kurz, mehr als 10 h, Ruhezeit unter 11 h, „Gehen“ vergessen, Arbeit an Sonn-/Feiertagen. |
-| Rollen | Mitarbeiter, Vorgesetzter, Administrator. **Mehrere Vorgesetzte je Mitarbeiter** möglich, jeder davon darf korrigieren. |
+| Rollen | Mitarbeiter, Vorgesetzter, Personal, Administrator. **Mehrere Vorgesetzte je Mitarbeiter** möglich, jeder davon darf korrigieren und genehmigen. |
 | Korrekturen | Vorgesetzte/Admins tragen Stempel nach oder stornieren sie – immer mit Grund. Nichts wird gelöscht. |
 | Verwaltung | Mitarbeiter anlegen/bearbeiten, Einmal-Passwort, Konto entsperren, Arbeitszeitmodelle. |
-| Export | Monatsnachweis je Mitarbeiter als Excel und CSV, Monatsübersicht aller Mitarbeiter als Excel. |
+| Abwesenheiten | Urlaub (u), Gleitzeittag (g), Krank (k), Schule (s), Elternzeit (e); Feiertage (f) automatisch. Halbe Tage möglich. |
+| Anträge | Urlaub und Gleitzeittage werden beantragt. **Jeder** eingetragene Vorgesetzte kann genehmigen oder ablehnen (Ablehnung mit Grund). E-Mail an die Vorgesetzten, E-Mail zurück an den Mitarbeiter. |
+| Krankmeldung | Ohne Genehmigung. Vorgesetzte und Personal bekommen eine E-Mail (nur Zeitraum). **Attest-Upload** (PDF/JPG/PNG), verschlüsselt, **nur Personal kann es öffnen**, automatische Löschung nach Frist. |
+| Urlaubskonto | Anspruch, Resturlaub Vorjahr (verfällt am 31.03., einstellbar), genommen/geplant/beantragt, verfügbar. Anträge über das Guthaben werden abgelehnt. Wochenenden, Feiertage und Krankheitstage im Urlaub (§ 9 BUrlG) zählen nicht. |
+| Team-Kalender | Monatsansicht. Kollegen der Abteilung sehen nur „abwesend“, Vorgesetzte und Personal sehen die Art. |
+| Export | Monatsnachweis je Mitarbeiter als Excel und CSV (mit Abwesenheiten), Monatsübersicht aller Mitarbeiter als Excel inkl. Urlaubs-, Krankheits- und Gleitzeittagen. |
 | Protokoll | Jede Aktion (Login, Stempel, Korrektur, Export, Änderung) im manipulationssicheren Protokoll. |
 | Zwei-Faktor | FIDO2-Sicherheitsschlüssel (YubiKey) – **Pflicht für alle**, genau ein Schlüssel pro Person. |
 
@@ -83,8 +88,9 @@ Voraussetzung ist ein Linux-Server, z. B. eine VM mit Ubuntu 24.04 LTS, 2 CPU, 4
    ```bash
    git clone <repo-url> /opt/zeiterfassung && cd /opt/zeiterfassung
    cp .env.example .env && chmod 600 .env
-   openssl rand -hex 32   # einmal für OWNER_DB_PASSWORD, einmal für APP_DB_PASSWORD
-   nano .env              # SITE_HOST, COMPANY_NAME und beide Passwörter eintragen
+   openssl rand -hex 32     # einmal für OWNER_DB_PASSWORD, einmal für APP_DB_PASSWORD
+   openssl rand -base64 32  # für ATTEST_KEY (Verschlüsselung der Atteste)
+   nano .env                # SITE_HOST, COMPANY_NAME, beide Passwörter und ATTEST_KEY eintragen
    ```
 
 3. **Zertifikat** (eine der beiden Varianten):
@@ -106,11 +112,15 @@ Voraussetzung ist ein Linux-Server, z. B. eine VM mit Ubuntu 24.04 LTS, 2 CPU, 4
 
 6. **YubiKeys:** Jeder Mitarbeiter bekommt einen eigenen YubiKey und registriert ihn beim ersten Login, direkt nach dem Passwortwechsel. Der erste Admin macht das genauso.
 
-7. **Mitarbeiter anlegen:** Admin → Mitarbeiter → „Neuer Mitarbeiter“. Startwerte aus der bisherigen Excel eintragen: Saldo zum Stichtag und Resturlaub. Vorgesetzte zuordnen, mehrere sind möglich.
+7. **Mitarbeiter anlegen:** Admin → Mitarbeiter → „Neuer Mitarbeiter“. Startwerte aus der bisherigen Excel eintragen: Saldo zum Stichtag und Resturlaub. Vorgesetzte zuordnen, mehrere sind möglich. Die Personalabteilung bekommt die Rolle **Personal**.
+
+   **Resturlaub zum Start** = alle Urlaubstage, die im Startjahr ab dem Stichtag noch zur Verfügung stehen (Rest aus dem Vorjahr plus Rest aus dem laufenden Jahr). Ab dem Folgejahr rechnet das System selbst: Jahresanspruch plus übrig gebliebene Tage. Im Eintritts- und Austrittsjahr wird der Anspruch anteilig gerechnet (1/12 je vollem Monat, § 5 BUrlG).
+
+8. **`ATTEST_KEY` sichern:** Den Schlüssel zusätzlich zum `backup.key` im Passwort-Tresor ablegen. Ohne ihn sind gespeicherte Atteste nicht mehr lesbar, auch nicht aus einem Backup.
 
 ## E-Mail-Benachrichtigungen (später eintragen)
 
-Ab Phase 2 verschickt das System E-Mails, z. B. „Urlaubsantrag von …“ an die Vorgesetzten, „Urlaub genehmigt“ an den Mitarbeiter und Krankmeldungen an die Vorgesetzten. Die Zugangsdaten des Mailservers werden **von Hand** in die `.env` eingetragen, die Vorlage steht unten in `.env.example`:
+Das System verschickt E-Mails: „Antrag: Urlaub …“ an die Vorgesetzten (hat jemand keine, an Personal), „Urlaub genehmigt/abgelehnt“ an den Mitarbeiter, Krankmeldungen an Vorgesetzte und Personal (nur Zeitraum, ohne Bemerkung und ohne Attest) sowie Hinweise bei Stornierungen. Mails werden erst nach dem Speichern im Hintergrund verschickt; fällt der Mailserver aus, geht in der Zeiterfassung nichts verloren (der Fehler steht im Log: `docker compose logs app`). Die Zugangsdaten des Mailservers werden **von Hand** in die `.env` eingetragen, die Vorlage steht unten in `.env.example`:
 
 | Variable | Beispiel | Bedeutung |
 |---|---|---|
@@ -119,6 +129,9 @@ Ab Phase 2 verschickt das System E-Mails, z. B. „Urlaubsantrag von …“ an d
 | `SMTP_STARTTLS` | `true` | Verschlüsselung zum Mailserver |
 | `SMTP_USER` / `SMTP_PASSWORD` | `zeiterfassung@firma.de` | Konto zum Versenden (eigenes Funktionspostfach empfohlen) |
 | `SMTP_FROM` | `Zeiterfassung <zeiterfassung@firma.de>` | Absender |
+| `SMTP_CA_FILE` | `/mail-ca/ca.pem` | Nur nötig, wenn das Zertifikat des Mailservers von einer internen CA stammt: CA-Zertifikat als `mail-ca/ca.pem` ablegen |
+
+Port 465 wird automatisch mit direkter TLS-Verbindung genutzt, 587 mit STARTTLS. Das Zertifikat des Mailservers wird immer geprüft. `SMTP_STARTTLS=false` nur bei einem internen Relay ohne Anmeldung verwenden, sonst gehen Passwörter unverschlüsselt durchs Netz.
 
 Danach `docker compose up -d` ausführen. Ist kein `SMTP_HOST` gesetzt, läuft alles ohne E-Mails weiter. Anträge sind dann nur in der Anwendung sichtbar.
 
@@ -132,6 +145,7 @@ openssl rand -hex 32 > backup.key && chmod 600 backup.key   # einmalig
 - `backup.key` **zusätzlich getrennt** aufbewahren (Passwort-Tresor). Ohne ihn lässt sich nichts wiederherstellen.
 - Täglich per cron: `15 2 * * * cd /opt/zeiterfassung && ./scripts/backup.sh >> backups/backup.log 2>&1`
 - Den Ordner `backups/` zusätzlich auf NAS oder einen zweiten Server kopieren.
+- Atteste sind im Backup enthalten, aber mit `ATTEST_KEY` verschlüsselt. Den Schlüssel deshalb ebenfalls getrennt aufbewahren.
 - Wiederherstellen: `./scripts/restore.sh backups/<datei>.dump.enc`
 
 ## Update
@@ -151,28 +165,52 @@ pip install -r requirements-dev.txt
 alembic upgrade head
 python -m scripts.demo_data              # Demo-Daten (nur Testsystem!)
 COOKIE_SECURE=false uvicorn app.main:app --reload
-pytest                                   # 60 Tests: Rechenkern, Sicherheit, FIDO2, Rechte, Export
+pytest                                   # 87 Tests: Rechenkern, Sicherheit, FIDO2, Rechte, Export, Abwesenheiten
 ```
 
 ## Fahrplan
 
-- **Phase 2 – Abwesenheiten:**
-  - Arten aus der bisherigen Excel: Gleitzeit (g), Krank (k), Urlaub (u), Feiertag (f, automatisch), Elternzeit (e), Schule (s)
-  - Urlaub per Antrag. Genehmigen darf **jeder** eingetragene Vorgesetzte. E-Mail an die Vorgesetzten und die Rückmeldung an den Mitarbeiter laufen über das System.
-  - Krankmeldung braucht **keine Genehmigung**, die Vorgesetzten werden nur informiert (Zeitraum, **ohne** Attest). Optional kann ein **Attest bzw. eine AU-Bescheinigung hochgeladen** werden (siehe unten).
-  - Neue Rolle **Personal** (Personalabteilung). Sie sieht Atteste und Abwesenheiten aller Mitarbeiter.
-  - Urlaubskonto mit Resturlaub
-  - Team-Kalender
+- **Phase 2 – Abwesenheiten:** ✅ erledigt (siehe Tabelle oben und „Abwesenheiten“ unten)
 - **Phase 3:** Korrekturanträge durch Mitarbeiter, Excel-Import der bisherigen Zeitsaldo-Dateien, weitere Auswertungen.
 - **Phase 4:** optional ein Stempel-Terminal mit RFID.
 - **Zum Schluss:** Anmeldung über Active Directory (siehe unten).
 
-### Attest-Upload (geplant für Phase 2)
+### Abwesenheiten – wer darf was?
+
+| | Mitarbeiter | Vorgesetzter (für sein Team) | Personal | Administrator |
+|---|---|---|---|---|
+| Urlaub / Gleitzeittag beantragen | ✔ (für sich) | ✔ (für sich) | ✔ (für sich) | ✔ (für sich) |
+| Anträge genehmigen/ablehnen | – | ✔ | ✔ (alle) | ✔ (alle) |
+| Krank melden | ✔ (für sich) | ✔ | ✔ | ✔ |
+| Schule, Elternzeit, Urlaub direkt eintragen | – | – | ✔ | ✔ |
+| Stornieren | eigene Anträge; genehmigten Urlaub, solange er nicht begonnen hat | ✔ (mit Grund) | ✔ (mit Grund) | ✔ (mit Grund) |
+| Attest hochladen | ✔ (eigene Krankmeldung) | – | ✔ | – |
+| **Attest öffnen** | – | – | **✔** | – |
+| Team-Kalender | Abteilung: nur „abwesend“ | Team mit Art | alle mit Art | alle mit Art |
+
+Niemand kann über den eigenen Antrag entscheiden. Abwesenheiten werden nie gelöscht, nur storniert; die App-Datenbankrolle hat auf diese Tabellen kein DELETE-Recht. Jeder Antrag, jede Entscheidung, jeder Attest-Upload und jeder Attest-Abruf steht im Protokoll.
+
+**Auswirkung auf das Zeitkonto:** Urlaub, Krank, Schule und Elternzeit setzen das Soll des Tages auf 0 (halber Tag: die Hälfte). Ein **Gleitzeittag** lässt das Soll stehen und baut damit Überstunden ab. Beantragte, noch nicht genehmigte Tage zählen noch nicht.
+
+**Einstellungen in der `.env`:**
+
+| Variable | Standard | Bedeutung |
+|---|---|---|
+| `ALLOW_HALF_DAYS` | `true` | Halbe Urlaubs-/Gleitzeit-/Krankheitstage |
+| `VACATION_CARRYOVER_UNTIL` | `03-31` | Resturlaub aus dem Vorjahr verfällt nach diesem Tag. Leer = verfällt nie |
+| `OVERTIME_EXPIRES_YEAR_END` | `false` | Plusstunden verfallen zum Jahreswechsel (Minusstunden bleiben) |
+| `ATTEST_KEY` | leer | Schlüssel für die Attest-Verschlüsselung (`openssl rand -base64 32`). Leer = Upload abgeschaltet |
+| `ATTEST_RETENTION_MONTHS` | `12` | Löschfrist für Atteste nach Ende der Krankmeldung |
+| `ATTEST_MAX_MB` | `5` | Maximale Dateigröße |
+
+### Atteste
 
 Atteste sind Gesundheitsdaten (Art. 9 DSGVO) und werden deshalb besonders geschützt:
-- Nur PDF/JPG/PNG und begrenzte Größe. Dateien werden verschlüsselt gespeichert, nicht im Klartext auf der Platte.
-- **Einsehen darf nur die Rolle „Personal“.** Vorgesetzte und Admins (IT) sehen das Dokument nicht, nur den Krankheitszeitraum. Jeder Abruf wird protokolliert.
-- **Automatische Löschung** des Dokuments nach Ablauf der Aufbewahrungsfrist (`ATTEST_RETENTION_MONTHS`). Der Krankheitszeitraum selbst bleibt als Teil der Zeiterfassung erhalten.
+- Nur PDF/JPG/PNG (geprüft am Dateiinhalt, nicht an der Endung), max. 5 MB.
+- Verschlüsselt mit AES-256-GCM. Der Schlüssel (`ATTEST_KEY`) liegt nur in der `.env` des Servers, nicht in der Datenbank. Ein gestohlener Datenbank-Dump allein reicht also nicht.
+- **Einsehen darf nur die Rolle „Personal“.** Vorgesetzte und Admins (IT) sehen das Dokument nicht, nur den Krankheitszeitraum und dass ein Attest vorliegt. Jeder Abruf wird protokolliert. Hinweis: Ein Admin könnte sich selbst die Rolle Personal geben; das steht dann im Protokoll.
+- **Automatische Löschung** des Dokuments nach Ablauf der Aufbewahrungsfrist (`ATTEST_RETENTION_MONTHS`, Prüfung beim Start und alle 6 Stunden, manuell: `docker compose exec app python -m app.cli purge-attests`). Der Krankheitszeitraum selbst bleibt als Teil der Zeiterfassung erhalten, ebenso der Nachweis, dass es ein Attest gab.
+- Bitte keine Diagnosen in die Bemerkung schreiben – die Oberfläche weist darauf hin.
 
 **Aufbewahrungsfrist – was das Gesetz sagt:** Für Atteste/AU-Bescheinigungen gibt es **keine eigene gesetzliche Aufbewahrungsfrist**. Nach DSGVO (Art. 5 und 17) gilt: aufbewahren, solange es für den Zweck nötig ist, danach löschen. Maßgebliche Zwecke:
 
@@ -185,13 +223,13 @@ Atteste sind Gesundheitsdaten (Art. 9 DSGVO) und werden deshalb besonders gesch�
 **Voreinstellung:** Löschung **12 Monate** nach Ende der Krankheit. Nehmt ihr am U1-Verfahren teil, ist eine längere Frist sinnvoll. Die endgültige Frist bitte mit eurem Datenschutzbeauftragten bzw. Steuerberater festlegen und in der `.env` eintragen. Sie steht auch im Verarbeitungsverzeichnis.
 - Hinweis: Bei gesetzlich Versicherten ruft der Arbeitgeber die AU seit 2023 elektronisch bei der Krankenkasse ab (eAU). Der Upload ist vor allem für Privatversicherte, Kind-krank-Bescheinigungen oder ärztliche Atteste gedacht.
 
-### Noch offene Entscheidungen (als Einstellung vorgesehen)
+### Noch offene Entscheidungen (als Einstellung vorhanden)
 
 | Thema | Stand |
 |---|---|
-| Überstunden verfallen zum Jahresende? | **Noch offen.** Wird als Schalter gebaut, Standard: kein Verfall. Ein Verfall sollte im Arbeitsvertrag bzw. in einer Betriebsvereinbarung geregelt sein. |
-| Resturlaub verfällt zum 31.03.? | Vorläufig **ja**, als Einstellung änderbar |
-| Halbe Urlaubstage | Vorläufig **ja**, als Einstellung änderbar |
+| Überstunden verfallen zum Jahresende? | **Noch offen.** Schalter `OVERTIME_EXPIRES_YEAR_END`, Standard: kein Verfall. Ein Verfall sollte im Arbeitsvertrag bzw. in einer Betriebsvereinbarung geregelt sein. |
+| Resturlaub verfällt zum 31.03.? | Vorläufig **ja** (`VACATION_CARRYOVER_UNTIL=03-31`). Achtung: Nach der Rechtsprechung (BAG 2019) verfällt Urlaub nur, wenn der Arbeitgeber rechtzeitig darauf hingewiesen hat. Das Programm zeigt den drohenden Verfall auf dem Dashboard an; den formalen Hinweis bitte zusätzlich schriftlich geben. |
+| Halbe Urlaubstage | Vorläufig **ja** (`ALLOW_HALF_DAYS=true`) |
 | Mailserver | Wird später von Hand eingetragen (siehe „E-Mail-Benachrichtigungen“) |
 
 ## Active Directory (zum Schluss)

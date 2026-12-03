@@ -42,6 +42,24 @@ class Settings:
     webauthn_rp_id: str
     # Rollen, für die ein Sicherheitsschlüssel Pflicht ist
     require_2fa_roles: tuple[str, ...]
+    # E-Mail (leer = kein Versand, Mails werden nur protokolliert)
+    smtp_host: str
+    smtp_port: int
+    smtp_starttls: bool
+    smtp_user: str
+    smtp_password: str
+    smtp_from: str
+    smtp_ca_file: str
+    # Urlaub
+    allow_half_days: bool
+    # Resturlaub aus dem Vorjahr verfällt nach diesem Tag (MM-TT); leer = verfällt nicht
+    vacation_carryover_until: str
+    # Überstunden verfallen am Jahresende (nur Plusstunden)
+    overtime_expires_year_end: bool
+    # Atteste: Schlüssel (32 Byte, base64) und Aufbewahrung in Monaten nach Ende der Krankmeldung
+    attest_key: str
+    attest_retention_months: int
+    attest_max_bytes: int
 
 
 def load_settings() -> Settings:
@@ -62,8 +80,21 @@ def load_settings() -> Settings:
         company_name=os.environ.get("COMPANY_NAME", "Zeiterfassung"),
         webauthn_rp_id=os.environ.get("WEBAUTHN_RP_ID", ""),
         require_2fa_roles=tuple(
-            r.strip() for r in os.environ.get("REQUIRE_2FA_ROLES", "admin,manager,employee").split(",") if r.strip()
+            r.strip() for r in os.environ.get("REQUIRE_2FA_ROLES", "admin,manager,hr,employee").split(",") if r.strip()
         ),
+        smtp_host=os.environ.get("SMTP_HOST", "").strip(),
+        smtp_port=_int("SMTP_PORT", 587),
+        smtp_starttls=_bool("SMTP_STARTTLS", True),
+        smtp_user=os.environ.get("SMTP_USER", ""),
+        smtp_password=os.environ.get("SMTP_PASSWORD", ""),
+        smtp_from=os.environ.get("SMTP_FROM", ""),
+        smtp_ca_file=os.environ.get("SMTP_CA_FILE", ""),
+        allow_half_days=_bool("ALLOW_HALF_DAYS", True),
+        vacation_carryover_until=os.environ.get("VACATION_CARRYOVER_UNTIL", "03-31").strip(),
+        overtime_expires_year_end=_bool("OVERTIME_EXPIRES_YEAR_END", False),
+        attest_key=os.environ.get("ATTEST_KEY", "").strip(),
+        attest_retention_months=_int("ATTEST_RETENTION_MONTHS", 12),
+        attest_max_bytes=_int("ATTEST_MAX_MB", 5) * 1024 * 1024,
     )
 
 

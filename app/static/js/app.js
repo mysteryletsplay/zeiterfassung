@@ -49,6 +49,17 @@
     });
   });
 
+  // Felder nur für bestimmte Abwesenheitsarten anzeigen (z. B. Attest nur bei "Krank")
+  document.querySelectorAll("[data-kind-select]").forEach(function (sel) {
+    function sync() {
+      sel.form.querySelectorAll("[data-only-kind]").forEach(function (el) {
+        el.classList.toggle("hidden", el.getAttribute("data-only-kind") !== sel.value);
+      });
+    }
+    sel.addEventListener("change", sync);
+    sync();
+  });
+
   // Seite nach 5 Minuten Inaktivität neu laden, damit Status aktuell bleibt
   var dash = document.getElementById("dashboard");
   if (dash) { setTimeout(function () { window.location.reload(); }, 5 * 60 * 1000); }

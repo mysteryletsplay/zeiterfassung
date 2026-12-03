@@ -34,7 +34,9 @@ from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db import Base
 
-ROLES = ("employee", "manager", "admin")
+ROLES = ("employee", "manager", "hr", "admin")
+ABSENCE_KINDS = ("vacation", "flextime", "sick", "school", "parental")
+ABSENCE_STATUS = ("requested", "approved", "rejected", "cancelled")
 EVENT_KINDS = ("in", "break_start", "break_end", "out")
 EVENT_SOURCES = ("web", "terminal", "correction", "import")
 
@@ -104,6 +106,15 @@ class User(Base):
     @property
     def is_admin(self) -> bool:
         return self.role == "admin"
+
+    @property
+    def is_hr(self) -> bool:
+        return self.role == "hr"
+
+    @property
+    def sees_all(self) -> bool:
+        """Administratoren und Personal sehen alle Mitarbeiter."""
+        return self.role in ("admin", "hr")
 
 
 class WorkSchedule(Base):
@@ -219,3 +230,57 @@ class AuditLog(Base):
     details: Mapped[dict] = mapped_column(JSONB, default=dict)
     prev_hash: Mapped[str] = mapped_column(String(64))
     hash: Mapped[str] = mapped_column(String(64), unique=True)
+
+
+class Absence(Base):
+    """Abwesenheit: Urlaub, Gleitzeittag, Krank, Schule, Elternzeit.
+
+    Urlaub/Gleitzeittag werden beantragt (requested) und genehmigt; Krank, Schule und
+    Elternzeit werden direkt erfasst (approved). Nichts wird gelöscht, nur storniert.
+    """
+
+    __tablename__ = "absences"
+    __table_args__ = (
+        CheckConstraint(f"kind IN {ABSENCE_KINDS}", name="ck_absences_kind"),
+        CheckConstraint(f"status IN {ABSENCE_STATUS}", name="ck_absences_status"),
+        CheckConstraint("end_date >= start_date", name="ck_absences_dates"),
+        CheckConstraint("NOT half_day OR start_date = end_date", name="ck_absences_half"),
+        Index("ix_absences_user_dates", "user_id", "start_date", "end_date"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"))
+    kind: Mapped[str] = mapped_column(String(16))
+    start_date: Mapped[date] = mapped_column(Date)
+    end_date: Mapped[date] = mapped_column(Date)
+    half_day: Mapped[bool] = mapped_column(Boolean, default=False)
+    status: Mapped[str] = mapped_column(String(16), default="requested")
+    note: Mapped[str | None] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    created_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"))
+    decided_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"))
+    decided_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    decision_note: Mapped[str | None] = mapped_column(Text)
+
+    user: Mapped[User] = relationship(foreign_keys=[user_id])
+
+
+class AbsenceDocument(Base):
+    """Attest/AU-Bescheinigung. Inhalt AES-256-GCM-verschlüsselt (Schlüssel nur in der Server-.env).
+
+    Nur die Rolle 'Personal' (hr) darf herunterladen. Nach Ablauf der Frist wird der
+    Inhalt gelöscht (data=NULL, deleted_at gesetzt), der Eintrag bleibt als Nachweis.
+    """
+
+    __tablename__ = "absence_documents"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    absence_id: Mapped[int] = mapped_column(ForeignKey("absences.id"), index=True)
+    filename: Mapped[str] = mapped_column(String(120))
+    content_type: Mapped[str] = mapped_column(String(64))
+    size: Mapped[int] = mapped_column(Integer)
+    sha256: Mapped[str] = mapped_column(String(64))
+    data: Mapped[bytes | None] = mapped_column(LargeBinary)
+    uploaded_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))

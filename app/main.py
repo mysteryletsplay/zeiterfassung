@@ -1,6 +1,9 @@
 """App-Fabrik: Middleware, Fehlerbehandlung, Routen."""
 from __future__ import annotations
 
+import asyncio
+import logging
+from contextlib import asynccontextmanager
 from urllib.parse import urlsplit
 
 from fastapi import FastAPI, Request
@@ -9,7 +12,7 @@ from fastapi.staticfiles import StaticFiles
 from starlette.middleware.base import BaseHTTPMiddleware
 
 from app.config import settings
-from app.routes import admin, auth, export, security_keys, time_views
+from app.routes import absences, admin, auth, export, security_keys, time_views
 from app.web import (
     BASE_DIR,
     CsrfFailed,
@@ -64,8 +67,43 @@ def _same_origin(request: Request) -> bool:
     return urlsplit(origin).netloc == request.headers.get("host")
 
 
+log = logging.getLogger("zeiterfassung")
+
+
+def housekeeping() -> None:
+    """Abgelaufene Sitzungen und Atteste nach Ablauf der Aufbewahrungsfrist entfernen."""
+    from app import attest
+    from app.db import SessionLocal
+    from app.security import purge_expired_sessions
+    from app.services import local_today
+
+    try:
+        with SessionLocal() as db:
+            n = attest.purge(db, local_today())
+            purge_expired_sessions(db)
+            db.commit()
+        if n:
+            log.info("%d Attest(e) nach Ablauf der Aufbewahrungsfrist gelöscht", n)
+    except Exception:
+        log.exception("Aufräumen fehlgeschlagen")
+
+
+@asynccontextmanager
+async def lifespan(_app: FastAPI):
+    async def loop():
+        while True:
+            await asyncio.to_thread(housekeeping)
+            await asyncio.sleep(6 * 3600)
+
+    task = asyncio.create_task(loop())
+    try:
+        yield
+    finally:
+        task.cancel()
+
+
 def create_app() -> FastAPI:
-    app = FastAPI(title="Zeiterfassung", docs_url=None, redoc_url=None, openapi_url=None)
+    app = FastAPI(title="Zeiterfassung", docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan)
     app.add_middleware(SecurityMiddleware)
     app.mount("/static", StaticFiles(directory=str(BASE_DIR / "static")), name="static")
 
@@ -105,6 +143,7 @@ def create_app() -> FastAPI:
     app.include_router(admin.router)
     app.include_router(export.router)
     app.include_router(security_keys.router)
+    app.include_router(absences.router)
     return app
 
 

@@ -17,7 +17,8 @@ from app.models import User
 from app.routes.time_views import _get_user, _month_params
 from app.services import balance, day_results, local_today, now_utc
 from app.timecalc import DayResult, fmt_minutes
-from app.web import MONTHS, WEEKDAYS, Ctx, admin, client_ip, current
+from app.absences import KIND_LABELS as ABSENCE_LABELS
+from app.web import MONTHS, WEEKDAYS, Ctx, client_ip, current, staff
 
 router = APIRouter(prefix="/export")
 
@@ -42,6 +43,13 @@ def _segments_text(r: DayResult) -> str:
         f"{s.start.astimezone(_tz()).strftime('%H:%M')}–{s.end.astimezone(_tz()).strftime('%H:%M')}"
         for s in r.segments if s.kind == "work"
     )
+
+
+def _notes(r: DayResult) -> list[str]:
+    notes = [r.holiday] if r.holiday else []
+    if r.absence:
+        notes.append(ABSENCE_LABELS[r.absence] + (" (halber Tag)" if r.absence_half else ""))
+    return notes + r.warnings
 
 
 def _tz():
@@ -101,8 +109,7 @@ def month_xlsx(request: Request, user_id: int, ctx: Ctx = Depends(current)):
         c.font, c.fill = bold, fill
     row = hr + 1
     for r in days:
-        notes = [r.holiday] if r.holiday else []
-        notes += r.warnings
+        notes = _notes(r)
         vals = [r.day.strftime("%d.%m.%Y"), WEEKDAYS[r.day.weekday()], _segments_text(r),
                 fmt_minutes(r.work_minutes), fmt_minutes(r.break_minutes), fmt_minutes(r.deduction_minutes),
                 fmt_minutes(r.net_minutes), fmt_minutes(r.target_minutes), fmt_minutes(r.diff_minutes, True),
@@ -137,6 +144,12 @@ def month_xlsx(request: Request, user_id: int, ctx: Ctx = Depends(current)):
     )
 
 
+def _count(days: list[DayResult], kind: str) -> str:
+    """Abwesenheitstage an Arbeitstagen (halbe Tage = 0,5)."""
+    n = sum(0.5 if r.absence_half else 1.0 for r in days if r.absence == kind and r.scheduled_minutes > 0)
+    return f"{n:g}".replace(".", ",")
+
+
 def _dec_hours(minutes: int) -> str:
     return f"{minutes / 60:.2f}".replace(".", ",")
 
@@ -151,7 +164,7 @@ def month_csv(request: Request, user_id: int, ctx: Ctx = Depends(current)):
     w.writerow(["Personalnummer", "Name", "Datum", "Arbeitszeiten", "IST_Std", "SOLL_Std",
                 "Differenz_Std", "Pausenabzug_Min", "Bemerkung"])
     for r in days:
-        notes = ([r.holiday] if r.holiday else []) + r.warnings
+        notes = _notes(r)
         w.writerow([safe_text(target.personnel_no), safe_text(target.full_name), r.day.strftime("%d.%m.%Y"),
                     _segments_text(r), _dec_hours(r.net_minutes), _dec_hours(r.target_minutes),
                     _dec_hours(r.diff_minutes), r.deduction_minutes, safe_text("; ".join(notes))])
@@ -164,7 +177,7 @@ def month_csv(request: Request, user_id: int, ctx: Ctx = Depends(current)):
 
 
 @router.get("/monatsuebersicht.xlsx")
-def overview_xlsx(request: Request, ctx: Ctx = Depends(admin)):
+def overview_xlsx(request: Request, ctx: Ctx = Depends(staff)):
     """Alle Mitarbeiter eines Monats – z. B. für die Lohnbuchhaltung."""
     y, m = _month_params(request)
     first = date(y, m, 1)
@@ -174,7 +187,7 @@ def overview_xlsx(request: Request, ctx: Ctx = Depends(admin)):
     ws = wb.active
     ws.title = f"{MONTHS[m - 1]} {y}"
     header = ["Personalnummer", "Nachname", "Vorname", "Abteilung", "SOLL", "IST", "Differenz",
-              "Saldo", "Tage mit Hinweisen"]
+              "Saldo", "Urlaub (Tage)", "Krank (Tage)", "Gleitzeittage", "Tage mit Hinweisen"]
     for col, h in enumerate(header, start=1):
         _set_text(ws, 1, col, h).font = Font(bold=True)
     row = 2
@@ -188,11 +201,12 @@ def overview_xlsx(request: Request, ctx: Ctx = Depends(admin)):
         vals = [u.personnel_no, u.last_name, u.first_name, u.department.name if u.department else "",
                 fmt_minutes(sum(r.target_minutes for r in days)), fmt_minutes(sum(r.net_minutes for r in days)),
                 fmt_minutes(diff, True), fmt_minutes(start_bal + diff, True),
+                _count(days, "vacation"), _count(days, "sick"), _count(days, "flextime"),
                 str(sum(1 for r in days if r.warnings))]
         for col, v in enumerate(vals, start=1):
             _set_text(ws, row, col, v)
         row += 1
-    for i, w in enumerate([15, 18, 15, 18, 9, 9, 10, 16, 18], start=1):
+    for i, w in enumerate([15, 18, 15, 18, 9, 9, 10, 10, 13, 12, 13, 18], start=1):
         ws.column_dimensions[get_column_letter(i)].width = w
     buf = io.BytesIO()
     wb.save(buf)

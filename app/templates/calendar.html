@@ -1,0 +1,36 @@
+{% extends "base.html" %}
+{% block title %}Team-Kalender{% endblock %}
+{% block content %}
+<div class="card">
+  <div class="row spread">
+    <h1>Team-Kalender {{ MONTHS[first.month - 1] }} {{ first.year }}</h1>
+    <div class="row">
+      <a class="btn" href="/kalender?jahr={{ prev_m.year }}&amp;monat={{ prev_m.month }}">‹ Vormonat</a>
+      <a class="btn" href="/kalender">Heute</a>
+      <a class="btn" href="/kalender?jahr={{ next_m.year }}&amp;monat={{ next_m.month }}">Folgemonat ›</a>
+    </div>
+  </div>
+  <div class="legend small">
+    {% for k, l in kind_labels.items() %}<span class="cal-cell cal-{{ k }}">{{ l[0] }}</span> {{ l }} {% endfor %}
+    <span class="cal-cell absent">A</span> abwesend
+    <span class="cal-cell vacation pending">U</span> beantragt
+  </div>
+</div>
+<div class="card table-wrap">
+  <table class="calendar">
+    <thead><tr><th class="cal-name">Name</th>
+      {% for d in days %}<th class="cal-day {{ 'weekend' if d.weekday() >= 5 }} {{ 'holiday' if d in holidays }} {{ 'today' if d == today }}" title="{{ holidays.get(d, '') }}">{{ WEEKDAYS[d.weekday()][0] }}<br>{{ d.day }}</th>{% endfor %}
+    </tr></thead>
+    <tbody>
+    {% for u, cells in rows %}
+      <tr>
+        <td class="cal-name nowrap">{% if u.id in manage %}<a href="/mitarbeiter/{{ u.id }}/abwesenheiten?jahr={{ first.year }}">{{ u.full_name }}</a>{% elif u.id == me.id %}<a href="/abwesenheiten?jahr={{ first.year }}">{{ u.full_name }}</a>{% else %}{{ u.full_name }}{% endif %}</td>
+        {% for d in days %}{% set c = cells.get(d) %}
+        <td class="cal-day {{ 'weekend' if d.weekday() >= 5 }} {{ 'holiday' if d in holidays }} {{ 'today' if d == today }}">{% if c %}<span class="cal-cell {{ c[0] }}" title="{{ c[1] }}">{{ 'A' if c[0] == 'absent' else kind_labels[c[0].split()[0]][0] }}</span>{% endif %}</td>
+        {% endfor %}
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% endblock %}

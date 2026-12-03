@@ -9,7 +9,7 @@
 	import /etc/caddy/tls-{$TLS_MODE}.caddy
 
 	request_body {
-		max_size 1MB
+		max_size 8MB
 	}
 	encode gzip
 	header {

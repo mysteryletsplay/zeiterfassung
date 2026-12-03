@@ -20,9 +20,10 @@
       {% endif %}
       <a class="btn" href="{{ base }}?jahr={{ prev_m.year }}&amp;monat={{ prev_m.month }}">‹ Vormonat</a>
       <a class="btn" href="{{ base }}?jahr={{ next_m.year }}&amp;monat={{ next_m.month }}">Folgemonat ›</a>
+      <a class="btn" href="{{ '/abwesenheiten' if target.id == me.id else '/mitarbeiter/' ~ target.id ~ '/abwesenheiten' }}?jahr={{ year }}">Abwesenheiten</a>
       <a class="btn" href="/export/mitarbeiter/{{ target.id }}/monat.xlsx?jahr={{ year }}&amp;monat={{ month }}">Excel</a>
       <a class="btn" href="/export/mitarbeiter/{{ target.id }}/monat.csv?jahr={{ year }}&amp;monat={{ month }}">CSV</a>
-      {% if me.is_admin %}<a class="btn" href="/export/monatsuebersicht.xlsx?jahr={{ year }}&amp;monat={{ month }}">Übersicht alle</a>{% endif %}
+      {% if me.sees_all %}<a class="btn" href="/export/monatsuebersicht.xlsx?jahr={{ year }}&amp;monat={{ month }}">Übersicht alle</a>{% endif %}
     </div>
   </div>
 
@@ -47,6 +48,7 @@
         <td class="num">{{ r.target_minutes|hm if r.target_minutes else '' }}</td>
         <td class="num {{ 'pos' if r.diff_minutes > 0 else ('neg' if r.diff_minutes < 0) }}">{{ r.diff_minutes|hm_signed if (r.day < today and r.diff_minutes) else '' }}</td>
         <td class="small">{% if r.holiday %}<span class="badge badge-holiday">{{ r.holiday }}</span>{% endif %}
+          {% if r.absence %}<span class="badge cal-{{ r.absence }}">{{ absence_labels[r.absence] }}{{ ' ½' if r.absence_half }}</span>{% endif %}
           {% if r.warnings %}<ul class="warn-list">{% for w in r.warnings %}<li>{{ w }}</li>{% endfor %}</ul>{% endif %}</td>
       </tr>
     {% endfor %}

@@ -8,7 +8,9 @@ from fastapi import APIRouter, Depends, Form, Request
 from fastapi.responses import RedirectResponse
 from sqlalchemy import select
 
-from app.models import TimeEvent, User
+from app.absences import KIND_LABELS as ABSENCE_LABELS
+from app.absences import vacation_account
+from app.models import Absence, TimeEvent, User
 from app.services import (
     ALLOWED_NEXT,
     KIND_LABELS,
@@ -55,8 +57,8 @@ def dashboard(request: Request, ctx: Ctx = Depends(current)):
     bal_yesterday = balance(db, me, today - timedelta(days=1), now).minutes
     status = today_r.status
     team = []
-    if me.is_admin or me.role == "manager":
-        members = visible_users(db, me) if me.is_admin else team_of(db, me)
+    if me.role != "employee":
+        members = visible_users(db, me) if me.sees_all else team_of(db, me)
         for u in members:
             if u.id == me.id or not u.is_active:
                 continue
@@ -73,6 +75,11 @@ def dashboard(request: Request, ctx: Ctx = Depends(current)):
         week_target=sum(r.target_minutes for r in week),
         team=team,
         error=request.query_params.get("err") == "1",
+        vacation=vacation_account(db, me, today.year, today=today),
+        absence_labels=ABSENCE_LABELS,
+        upcoming=list(db.scalars(select(Absence).where(
+            Absence.user_id == me.id, Absence.status.in_(("requested", "approved")),
+            Absence.end_date >= today).order_by(Absence.start_date).limit(5))),
     )
 
 
@@ -126,7 +133,8 @@ def _month(request: Request, ctx: Ctx, target: User):
         balance_start=balance(ctx.db, target, first - timedelta(days=1), now).minutes,
         balance_end=balance(ctx.db, target, last, now).minutes,
         prev_m=prev_m, next_m=next_m,
-        others=visible_users(ctx.db, ctx.user) if (ctx.user.is_admin or ctx.user.role == "manager") else [],
+        others=visible_users(ctx.db, ctx.user) if ctx.user.role != "employee" else [],
+        absence_labels=ABSENCE_LABELS,
         can_correct=can_correct(ctx.user, target),
         today=local_today(now),
     )

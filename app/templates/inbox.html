@@ -1,0 +1,29 @@
+{% extends "base.html" %}
+{% block title %}Anträge{% endblock %}
+{% block content %}
+<div class="card">
+  <h1>Offene Anträge</h1>
+  {% if error %}<div class="alert alert-error">{{ error }}</div>{% endif %}
+  {% if not items %}<p class="muted">Keine offenen Anträge. 🎉</p>{% endif %}
+  {% for it in items %}{% set a = it.a %}
+  <div class="request">
+    <div class="row spread">
+      <div>
+        <strong>{{ a.user.full_name }}</strong> · <span class="badge cal-{{ a.kind }}">{{ kind_labels[a.kind] }}</span>
+        <div>{{ a.start_date|date_de }}{% if a.end_date != a.start_date %} bis {{ a.end_date|date_de }}{% endif %}{% if a.half_day %} (halber Tag){% endif %}
+          · <strong>{{ it.days|days }}</strong> Arbeitstag{{ 'e' if it.days != 1 }}</div>
+        {% if it.account %}<div class="small muted">Urlaub {{ it.account.year }}: Anspruch {{ (it.account.entitlement + it.account.carryover)|days }}, danach noch {{ it.account.available|days }} verfügbar</div>{% endif %}
+        {% if a.note %}<div class="small">Bemerkung: {{ a.note }}</div>{% endif %}
+        <div class="small muted">gestellt am {{ a.created_at.astimezone(tz).strftime('%d.%m.%Y %H:%M') }} · <a href="/kalender?jahr={{ a.start_date.year }}&amp;monat={{ a.start_date.month }}">im Kalender ansehen</a></div>
+      </div>
+    </div>
+    <form method="post" action="/antraege/{{ a.id }}" class="decide-form">
+      <input type="hidden" name="csrf_token" value="{{ csrf }}">
+      <input name="note" maxlength="500" placeholder="Bemerkung (bei Ablehnung Pflicht)" aria-label="Bemerkung">
+      <button class="btn-primary" type="submit" name="decision" value="approve">Genehmigen</button>
+      <button class="btn-danger" type="submit" name="decision" value="reject">Ablehnen</button>
+    </form>
+  </div>
+  {% endfor %}
+</div>
+{% endblock %}

@@ -41,15 +41,25 @@ services:
       DEFAULT_STATE: BW
       AUTO_BREAK_DEDUCTION: ${AUTO_BREAK_DEDUCTION:-true}
       SESSION_IDLE_MINUTES: ${SESSION_IDLE_MINUTES:-60}
-      REQUIRE_2FA_ROLES: ${REQUIRE_2FA_ROLES-admin,manager,employee}
+      REQUIRE_2FA_ROLES: ${REQUIRE_2FA_ROLES-admin,manager,hr,employee}
       WEBAUTHN_RP_ID: ${SITE_HOST}
-      # E-Mail (ab Phase 2) – Werte in .env eintragen
+      # Abwesenheiten
+      ALLOW_HALF_DAYS: ${ALLOW_HALF_DAYS:-true}
+      VACATION_CARRYOVER_UNTIL: ${VACATION_CARRYOVER_UNTIL-03-31}
+      OVERTIME_EXPIRES_YEAR_END: ${OVERTIME_EXPIRES_YEAR_END:-false}
+      ATTEST_KEY: ${ATTEST_KEY:-}
+      ATTEST_RETENTION_MONTHS: ${ATTEST_RETENTION_MONTHS:-12}
+      ATTEST_MAX_MB: ${ATTEST_MAX_MB:-5}
+      # E-Mail – Werte in .env eintragen
       SMTP_HOST: ${SMTP_HOST:-}
       SMTP_PORT: ${SMTP_PORT:-587}
       SMTP_STARTTLS: ${SMTP_STARTTLS:-true}
       SMTP_USER: ${SMTP_USER:-}
       SMTP_PASSWORD: ${SMTP_PASSWORD:-}
       SMTP_FROM: ${SMTP_FROM:-}
+      SMTP_CA_FILE: ${SMTP_CA_FILE:-}
+    volumes:
+      - ./mail-ca:/mail-ca:ro  # nur nötig bei interner CA des Mailservers
     networks: [backend, frontend]
     read_only: true
     tmpfs: [/tmp]

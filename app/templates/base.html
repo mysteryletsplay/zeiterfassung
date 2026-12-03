@@ -15,6 +15,11 @@
     <nav class="nav">
       <a href="/" class="{{ 'active' if request.url.path == '/' }}">Stempeln</a>
       <a href="/monat" class="{{ 'active' if request.url.path.endswith('/monat') }}">Monat</a>
+      <a href="/abwesenheiten" class="{{ 'active' if request.url.path.endswith('/abwesenheiten') }}">Abwesenheiten</a>
+      <a href="/kalender" class="{{ 'active' if request.url.path == '/kalender' }}">Kalender</a>
+      {% if me.role != 'employee' %}
+      <a href="/antraege" class="{{ 'active' if request.url.path == '/antraege' }}">Anträge{% if pending_count %}<span class="nav-count">{{ pending_count }}</span>{% endif %}</a>
+      {% endif %}
       {% if me.is_admin %}
       <a href="/admin/mitarbeiter" class="{{ 'active' if request.url.path.startswith('/admin/mitarbeiter') }}">Mitarbeiter</a>
       <a href="/admin/protokoll" class="{{ 'active' if request.url.path.startswith('/admin/protokoll') }}">Protokoll</a>

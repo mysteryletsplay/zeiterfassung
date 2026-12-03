@@ -1,0 +1,130 @@
+{% extends "base.html" %}
+{% block title %}Abwesenheiten {{ year }}{% endblock %}
+{% block content %}
+{% set base = '/abwesenheiten' if own else '/mitarbeiter/' ~ target.id ~ '/abwesenheiten' %}
+<div class="card">
+  <div class="row spread">
+    <div>
+      <h1>Abwesenheiten {{ year }}</h1>
+      <div class="muted">{{ target.full_name }} · Pers.-Nr. {{ target.personnel_no }}</div>
+    </div>
+    <div class="row">
+      <a class="btn" href="{{ base }}?jahr={{ year - 1 }}">‹ {{ year - 1 }}</a>
+      <a class="btn" href="{{ base }}?jahr={{ year + 1 }}">{{ year + 1 }} ›</a>
+      <a class="btn" href="/kalender">Team-Kalender</a>
+      {% if not own %}<a class="btn" href="/mitarbeiter/{{ target.id }}/monat">Zeiten</a>{% endif %}
+    </div>
+  </div>
+  {% if error %}<div class="alert alert-error">{{ error }}</div>{% endif %}
+
+  {% if account.active %}
+  <div class="grid grid-4 kpis">
+    <div><div class="kpi-label">Anspruch {{ year }}</div><div class="kpi">{{ account.entitlement|days }}</div></div>
+    <div><div class="kpi-label">Resturlaub Vorjahr</div><div class="kpi">{{ account.carryover|days }}</div>
+      {% if account.carryover_at_risk > 0 %}<div class="small neg">{{ account.carryover_at_risk|days }} Tage verfallen am {{ account.carryover_expires.strftime('%d.%m.%Y') }}, wenn sie nicht bis dahin genommen werden</div>{% endif %}
+      {% if account.carryover_expired > 0 %}<div class="small muted">{{ account.carryover_expired|days }} Tage am {{ account.carryover_expires.strftime('%d.%m.%Y') }} verfallen</div>{% endif %}</div>
+    <div><div class="kpi-label">Genommen / geplant / beantragt</div><div class="kpi">{{ account.taken|days }} / {{ account.planned|days }} / {{ account.requested|days }}</div></div>
+    <div><div class="kpi-label">Noch verfügbar</div><div class="kpi {{ 'neg' if account.available < 0 else 'pos' }}">{{ account.available|days }}</div></div>
+  </div>
+  {% else %}
+  <p class="muted">Für {{ year }} gibt es kein Urlaubskonto (Konto startet {{ target.balance_start_date.strftime('%d.%m.%Y') }}).</p>
+  {% endif %}
+</div>
+
+<div class="grid grid-2-even">
+  {% if request_kinds %}
+  {% set f = form if form.kind in request_kinds else {} %}
+  <section class="card">
+    <h2>Urlaub oder Gleitzeittag beantragen</h2>
+    <form method="post" action="/abwesenheiten/antrag?jahr={{ year }}">
+      <input type="hidden" name="csrf_token" value="{{ csrf }}">
+      <div class="form-grid">
+        <div><label for="r_kind">Art</label>
+          <select id="r_kind" name="kind">{% for k in request_kinds %}<option value="{{ k }}" {{ 'selected' if f.kind == k }}>{{ kind_labels[k] }}</option>{% endfor %}</select></div>
+        <div><label for="r_start">Von</label><input id="r_start" name="start" type="date" value="{{ f.start or '' }}" required></div>
+        <div><label for="r_end">Bis (leer = nur ein Tag)</label><input id="r_end" name="end" type="date" value="{{ f.end or '' }}"></div>
+        {% if half_days %}<div><label class="check"><input type="checkbox" name="half_day" {{ 'checked' if f.half_day }}> halber Tag</label></div>{% endif %}
+        <div class="full"><label for="r_note">Bemerkung (optional)</label><input id="r_note" name="note" maxlength="500" value="{{ f.note or '' }}"></div>
+      </div>
+      <p class="small muted">Wochenenden und Feiertage werden nicht als Urlaubstage gezählt. Ein Gleitzeittag baut Überstunden ab.</p>
+      <div class="actions"><button class="btn-primary" type="submit">Beantragen</button></div>
+    </form>
+  </section>
+  {% endif %}
+
+  {% if record_kinds %}
+  {% set f = form if form.kind in record_kinds else {} %}
+  <section class="card">
+    <h2>{{ 'Krank melden' if record_kinds == ['sick'] else 'Abwesenheit eintragen' }}</h2>
+    <form method="post" action="/abwesenheiten/eintragen?jahr={{ year }}" enctype="multipart/form-data">
+      <input type="hidden" name="csrf_token" value="{{ csrf }}">
+      <input type="hidden" name="user_id" value="{{ target.id }}">
+      <div class="form-grid">
+        {% if record_kinds == ['sick'] %}
+        <input type="hidden" name="kind" value="sick">
+        {% else %}
+        <div><label for="e_kind">Art</label>
+          <select id="e_kind" name="kind" data-kind-select>{% for k in record_kinds %}<option value="{{ k }}" {{ 'selected' if f.kind == k }}>{{ kind_labels[k] }}</option>{% endfor %}</select></div>
+        {% endif %}
+        <div><label for="e_start">Von</label><input id="e_start" name="start" type="date" value="{{ f.start or (today.isoformat() if record_kinds == ['sick'] else '') }}" required></div>
+        <div><label for="e_end">Bis voraussichtlich</label><input id="e_end" name="end" type="date" value="{{ f.end or '' }}"></div>
+        {% if half_days %}<div><label class="check"><input type="checkbox" name="half_day" {{ 'checked' if f.half_day }}> halber Tag</label></div>{% endif %}
+        <div class="full"><label for="e_note">Bemerkung (optional{{ ', bitte keine Diagnose' if 'sick' in record_kinds }})</label><input id="e_note" name="note" maxlength="500" value="{{ f.note or '' }}"></div>
+        {% if attest_enabled %}
+        <div class="full" data-only-kind="sick"><label for="e_file">Attest / AU-Bescheinigung (optional, PDF/JPG/PNG, max. {{ max_mb }} MB)</label>
+          <input id="e_file" name="file" type="file" accept="application/pdf,image/jpeg,image/png">
+          <p class="small muted">Wird verschlüsselt gespeichert. Öffnen kann es nur die Personalabteilung. Kann auch später nachgereicht werden.</p></div>
+        {% endif %}
+      </div>
+      <div class="actions"><button class="btn-primary" type="submit">{{ 'Krankmeldung senden' if record_kinds == ['sick'] else 'Eintragen' }}</button></div>
+    </form>
+  </section>
+  {% endif %}
+</div>
+
+<div class="card table-wrap">
+  <h2>Einträge {{ year }}</h2>
+  {% if rows %}
+  <table>
+    <thead><tr><th>Art</th><th>Zeitraum</th><th class="num">Tage</th><th>Status</th><th>Bemerkung</th><th>Attest</th><th></th></tr></thead>
+    <tbody>
+    {% for r in rows %}{% set a = r.a %}
+      <tr class="{{ 'voided' if a.status in ('cancelled', 'rejected') }}">
+        <td><span class="badge cal-{{ a.kind }}">{{ kind_labels[a.kind] }}</span></td>
+        <td class="nowrap">{{ a.start_date.strftime('%d.%m.%Y') }}{% if a.end_date != a.start_date %} – {{ a.end_date.strftime('%d.%m.%Y') }}{% endif %}{% if a.half_day %} (½){% endif %}</td>
+        <td class="num">{{ r.days|days if r.days is not none else '' }}</td>
+        <td><span class="badge status-{{ a.status }}">{{ status_labels[a.status] }}</span></td>
+        <td class="small">{{ a.note or '' }}{% if a.decision_note %}<div class="muted">Antwort: {{ a.decision_note }}</div>{% endif %}</td>
+        <td class="small">
+          {% for d in r.docs %}
+            {% if d.data is none %}<div class="muted">gelöscht (Frist abgelaufen)</div>
+            {% elif can_read_attest %}<div><a href="/abwesenheiten/attest/{{ d.id }}">{{ d.filename }}</a></div>
+            {% else %}<div>vorhanden ({{ d.created_at.astimezone(tz).strftime('%d.%m.%Y') }})</div>{% endif %}
+          {% endfor %}
+          {% if r.can_upload and attest_enabled %}
+          <form method="post" action="/abwesenheiten/{{ a.id }}/attest" enctype="multipart/form-data" class="upload-form">
+            <input type="hidden" name="csrf_token" value="{{ csrf }}">
+            <input name="file" type="file" accept="application/pdf,image/jpeg,image/png" required aria-label="Attest-Datei">
+            <button type="submit">Hochladen</button>
+          </form>
+          {% endif %}
+        </td>
+        <td class="nowrap">
+          {% if r.can_cancel %}
+          <button type="button" class="btn-link" data-toggle="cancel-{{ a.id }}">Stornieren</button>
+          <form id="cancel-{{ a.id }}" class="hidden" method="post" action="/abwesenheiten/{{ a.id }}/stornieren" data-confirm="Wirklich stornieren?">
+            <input type="hidden" name="csrf_token" value="{{ csrf }}">
+            <input name="reason" maxlength="500" placeholder="Grund{{ ' (Pflicht)' if a.user_id != me.id else ' (optional)' }}" {{ 'required minlength=3' if a.user_id != me.id }}>
+            <button class="btn-danger" type="submit">Stornieren</button>
+          </form>
+          {% endif %}
+        </td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  {% else %}
+  <p class="muted">Keine Einträge in {{ year }}.</p>
+  {% endif %}
+</div>
+{% endblock %}

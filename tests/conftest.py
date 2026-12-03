@@ -5,6 +5,9 @@ os.environ.setdefault("DATABASE_URL", "postgresql+psycopg://zeit:devpass@localho
 os.environ["COOKIE_SECURE"] = "false"
 os.environ["PUBLIC_ORIGIN"] = ""
 os.environ["REQUIRE_2FA_ROLES"] = ""  # einzelne Tests schalten die Pflicht gezielt ein
+os.environ["ATTEST_KEY"] = "bnVyLWZ1ZXItdGVzdHMtMzItYnl0ZXMtc2NobHVlc2w="  # nur für Tests
+os.environ["SMTP_HOST"] = ""
+os.environ["VACATION_CARRYOVER_UNTIL"] = "03-31"
 
 from datetime import date, timedelta  # noqa: E402
 
@@ -20,7 +23,7 @@ from app.models import User, WorkSchedule  # noqa: E402
 from app.security import hash_password, login_limiter  # noqa: E402
 
 PASSWORD = "Sicheres-Passwort-123"
-TABLES = ["auth_sessions", "webauthn_credentials", "audit_log", "time_events", "work_schedules", "user_approvers",
+TABLES = ["absence_documents", "absences", "auth_sessions", "webauthn_credentials", "audit_log", "time_events", "work_schedules", "user_approvers",
           "holidays", "users", "departments"]
 
 
@@ -42,6 +45,8 @@ def clean_db():
         for t in ("audit_log", "time_events"):
             c.execute(text(f"ALTER TABLE {t} ENABLE TRIGGER USER"))
     login_limiter.reset()
+    from app import mailer
+    mailer.outbox.clear()
     yield
 
 

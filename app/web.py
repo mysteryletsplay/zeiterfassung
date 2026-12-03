@@ -40,7 +40,11 @@ def _date_de(d: date) -> str:
     return f"{WEEKDAYS[d.weekday()]}, {d.day:02d}.{d.month:02d}.{d.year}"
 
 
-templates.env.filters.update(hm=_hm, hm_signed=_hm_signed, clock=_clock, date_de=_date_de)
+def _days(x) -> str:
+    return f"{float(x or 0):g}".replace(".", ",")
+
+
+templates.env.filters.update(hm=_hm, hm_signed=_hm_signed, clock=_clock, date_de=_date_de, days=_days)
 templates.env.globals.update(company_name=settings.company_name, MONTHS=MONTHS, WEEKDAYS=WEEKDAYS,
                              tz=settings.timezone)
 
@@ -123,6 +127,13 @@ def admin(ctx: Ctx = Depends(current)) -> Ctx:
     return ctx
 
 
+def staff(ctx: Ctx = Depends(current)) -> Ctx:
+    """Administratoren und Personal."""
+    if not ctx.user.sees_all:
+        raise Forbidden()
+    return ctx
+
+
 async def check_csrf(request: Request, ctx: Ctx) -> None:
     form = await request.form()
     if not csrf_valid(ctx.session, form.get("csrf_token")):
@@ -159,6 +170,9 @@ async def admin_csrf(request: Request, ctx: Ctx = Depends(admin)) -> Ctx:
 
 def render(request: Request, name: str, ctx: Ctx | None = None, status_code: int = 200, **kw):
     data = {"request": request, "me": ctx.user if ctx else None, "csrf": ctx.csrf if ctx else None}
+    if ctx and ctx.user.role != "employee":
+        from app.absences import pending_for
+        data["pending_count"] = len(pending_for(ctx.db, ctx.user))
     flash = request.query_params.get("ok")
     if flash in FLASH_MESSAGES:
         data["flash"] = FLASH_MESSAGES[flash]
@@ -175,4 +189,11 @@ FLASH_MESSAGES = {
     "void": "Stempel storniert.",
     "unlocked": "Konto entsperrt.",
     "key_added": "Sicherheitsschlüssel registriert.",
+    "requested": "Antrag gestellt. Deine Vorgesetzten wurden per E-Mail informiert.",
+    "sick": "Krankmeldung gespeichert. Vorgesetzte und Personal wurden informiert. Gute Besserung!",
+    "recorded": "Abwesenheit eingetragen.",
+    "attest": "Attest hochgeladen.",
+    "cancelled": "Abwesenheit storniert.",
+    "approved": "Antrag genehmigt.",
+    "rejected": "Antrag abgelehnt.",
 }

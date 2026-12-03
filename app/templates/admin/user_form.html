@@ -4,7 +4,7 @@
 <div class="card">
   <div class="row spread">
     <h1>{{ user.full_name if user else 'Neuer Mitarbeiter' }}</h1>
-    {% if user %}<a class="btn" href="/mitarbeiter/{{ user.id }}/monat">Zeiten ansehen</a>{% endif %}
+    {% if user %}<div class="row"><a class="btn" href="/mitarbeiter/{{ user.id }}/monat">Zeiten ansehen</a>{% if user.id != me.id %}<a class="btn" href="/mitarbeiter/{{ user.id }}/abwesenheiten">Abwesenheiten</a>{% endif %}</div>{% endif %}
   </div>
   {% if errors %}<div class="alert alert-error"><ul>{% for e in errors %}<li>{{ e }}</li>{% endfor %}</ul></div>{% endif %}
 
@@ -29,10 +29,10 @@
       <div class="form-grid">
         <div><label for="role">Rolle</label>
           <select id="role" name="role">{% for k, l in roles.items() %}<option value="{{ k }}" {{ 'selected' if v.role == k }}>{{ l }}</option>{% endfor %}</select>
-          <p class="small muted">Vorgesetzte sehen ihr Team und können Korrekturen machen. Administratoren sehen alles.</p></div>
+          <p class="small muted">Vorgesetzte sehen ihr Team, genehmigen Anträge und korrigieren Zeiten. Personal sieht alle Mitarbeiter, trägt Abwesenheiten ein und darf als Einzige Atteste öffnen. Administratoren verwalten Konten (ohne Attest-Zugriff).</p></div>
         <div><label for="approvers">Vorgesetzte (mehrere möglich, Strg/Cmd + Klick)</label>
           <select id="approvers" name="approvers" multiple>
-            {% for c in candidates if (not user or c.id != user.id) and c.role in ('manager', 'admin') %}
+            {% for c in candidates if (not user or c.id != user.id) and c.role in ('manager', 'hr', 'admin') %}
               <option value="{{ c.id }}" {{ 'selected' if c.id in approver_ids }}>{{ c.last_name }}, {{ c.first_name }}</option>
             {% endfor %}
           </select>

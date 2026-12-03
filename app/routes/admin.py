@@ -20,7 +20,7 @@ from app.web import WEEKDAYS, Ctx, Forbidden, admin, admin_csrf, client_ip, rend
 router = APIRouter(prefix="/admin")
 
 DAY_KEYS = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"]
-ROLE_LABELS = {"employee": "Mitarbeiter", "manager": "Vorgesetzter", "admin": "Administrator"}
+ROLE_LABELS = {"employee": "Mitarbeiter", "manager": "Vorgesetzter", "hr": "Personal", "admin": "Administrator"}
 USERNAME_RE = re.compile(r"^[a-z0-9][a-z0-9._-]{1,63}$")
 EMAIL_RE = re.compile(r"^[^@\s]{1,64}@[^@\s]{1,190}\.[^@\s]{2,}$")
 HM_RE = re.compile(r"^([+-])?(\d{1,4})(?::([0-5]\d))?$")

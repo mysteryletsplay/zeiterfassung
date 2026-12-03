@@ -10,7 +10,7 @@ from sqlalchemy.orm import Session
 from app.audit import write_audit
 from app.config import settings
 from app.holidays import public_holidays
-from app.models import Holiday, TimeEvent, User, user_approvers
+from app.models import Absence, Holiday, TimeEvent, User, user_approvers
 from app.timecalc import DayResult, Event, build_day, compute_days
 
 TZ = settings.timezone
@@ -69,6 +69,30 @@ def holidays_for(db: Session, state: str, start: date, end: date) -> dict[date, 
     return days
 
 
+def load_absences(db: Session, user_id: int, start: date, end: date,
+                  statuses: tuple[str, ...] = ("approved",)) -> list[Absence]:
+    q = select(Absence).where(Absence.user_id == user_id, Absence.status.in_(statuses),
+                              Absence.start_date <= end, Absence.end_date >= start)
+    return list(db.scalars(q.order_by(Absence.start_date, Absence.id)))
+
+
+# Krank geht vor Urlaub/Gleitzeit (§ 9 BUrlG: Krankheitstage im Urlaub zählen nicht als Urlaub)
+ABSENCE_PRIORITY = {"sick": 0, "parental": 1, "school": 2, "vacation": 3, "flextime": 4}
+
+
+def absence_map(db: Session, user_id: int, start: date, end: date) -> dict[date, tuple[str, bool]]:
+    """Genehmigte Abwesenheiten je Tag: Tag -> (Art, halber Tag)."""
+    out: dict[date, tuple[str, bool]] = {}
+    for a in load_absences(db, user_id, start, end):
+        d = max(a.start_date, start)
+        while d <= min(a.end_date, end):
+            cur = out.get(d)
+            if cur is None or ABSENCE_PRIORITY[a.kind] < ABSENCE_PRIORITY[cur[0]]:
+                out[d] = (a.kind, a.half_day)
+            d += timedelta(days=1)
+    return out
+
+
 def day_results(db: Session, user: User, start: date, end: date, now: datetime | None = None) -> list[DayResult]:
     now = now or now_utc()
     events = to_calc(load_events(db, user.id, start - timedelta(days=1), end))
@@ -81,6 +105,7 @@ def day_results(db: Session, user: User, start: date, end: date, now: datetime |
         exit_date=user.exit_date,
         now=now,
         auto_break=settings.auto_break_deduction,
+        absences=absence_map(db, user.id, start, end),
     )
 
 
@@ -98,7 +123,15 @@ def balance(db: Session, user: User, until: date, now: datetime | None = None) -
     if until < start:
         return Balance(until, user.opening_balance_minutes)
     results = day_results(db, user, start, until, now)
-    return Balance(until, user.opening_balance_minutes + sum(r.diff_minutes for r in results))
+    total = user.opening_balance_minutes
+    year = start.year
+    for r in results:
+        if r.day.year != year:
+            if settings.overtime_expires_year_end:
+                total = min(total, 0)  # Plusstunden verfallen zum Jahreswechsel, Minusstunden bleiben
+            year = r.day.year
+        total += r.diff_minutes
+    return Balance(until, total)
 
 
 def today_result(db: Session, user: User, now: datetime | None = None) -> DayResult:
@@ -182,14 +215,18 @@ def team_of(db: Session, manager: User) -> list[User]:
     return list(db.scalars(q))
 
 
+def is_approver_of(viewer: User, target: User) -> bool:
+    return viewer.id != target.id and any(a.id == viewer.id for a in target.approvers)
+
+
 def can_view(db: Session, viewer: User, target: User) -> bool:
-    if viewer.id == target.id or viewer.is_admin:
+    if viewer.id == target.id or viewer.sees_all:
         return True
-    return any(a.id == viewer.id for a in target.approvers)
+    return is_approver_of(viewer, target)
 
 
 def visible_users(db: Session, viewer: User) -> list[User]:
-    if viewer.is_admin:
+    if viewer.sees_all:
         return list(db.scalars(select(User).order_by(User.last_name, User.first_name)))
     users = {u.id: u for u in team_of(db, viewer)}
     users[viewer.id] = viewer

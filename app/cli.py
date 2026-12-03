@@ -69,6 +69,17 @@ def check_audit(_args) -> int:
     return 0 if ok else 2
 
 
+def purge_attests(_args) -> int:
+    from app import attest
+    from app.services import local_today
+
+    with SessionLocal() as db:
+        n = attest.purge(db, local_today())
+        db.commit()
+    print(f"{n} Attest(e) nach Ablauf der Aufbewahrungsfrist gelöscht.")
+    return 0
+
+
 def main(argv=None) -> int:
     p = argparse.ArgumentParser(prog="python -m app.cli")
     sub = p.add_subparsers(dest="cmd", required=True)
@@ -84,6 +95,8 @@ def main(argv=None) -> int:
     r.set_defaults(func=reset_2fa)
     c = sub.add_parser("check-audit", help="Hash-Kette des Protokolls prüfen")
     c.set_defaults(func=check_audit)
+    pa = sub.add_parser("purge-attests", help="Atteste nach Ablauf der Frist löschen (läuft auch automatisch)")
+    pa.set_defaults(func=purge_attests)
     args = p.parse_args(argv)
     return args.func(args)
 

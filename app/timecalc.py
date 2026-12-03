@@ -80,6 +80,9 @@ class DayResult:
     net_minutes: int = 0  # zählt für den Saldo
     target_minutes: int = 0
     holiday: str | None = None
+    absence: str | None = None  # vacation | flextime | sick | school | parental
+    absence_half: bool = False
+    scheduled_minutes: int = 0  # Soll laut Arbeitszeitmodell, vor Abwesenheiten
     status: str = "off"  # off | working | break  (nur heute relevant)
     missing_out: bool = False
     warnings: list[str] = field(default_factory=list)
@@ -216,8 +219,15 @@ def compute_days(
     exit_date: date | None = None,
     now: datetime | None = None,
     auto_break: bool = True,
+    absences: dict[date, tuple[str, bool]] | None = None,
 ) -> list[DayResult]:
-    """Tagesergebnisse inkl. Soll für einen Zeitraum (beide Grenzen inklusive)."""
+    """Tagesergebnisse inkl. Soll für einen Zeitraum (beide Grenzen inklusive).
+
+    absences: Tag -> (Art, halber Tag). Urlaub, Krank, Schule und Elternzeit setzen das Soll
+    auf 0 (halber Tag: auf die Hälfte). Ein Gleitzeittag lässt das Soll stehen und baut so
+    Überstunden ab.
+    """
+    absences = absences or {}
     by_day = group_by_day(events, tz)
     results: list[DayResult] = []
     prev_end: datetime | None = None
@@ -235,6 +245,11 @@ def compute_days(
         sched = schedule_for(d, schedules)
         if employed and sched is not None and r.holiday is None:
             r.target_minutes = sched.minutes_for_weekday(d.weekday())
+        r.scheduled_minutes = r.target_minutes
+        if employed and d in absences:
+            r.absence, r.absence_half = absences[d]
+            if r.absence != "flextime" and r.holiday is None:
+                r.target_minutes = r.target_minutes // 2 if r.absence_half else 0
         if r.work_minutes and (r.holiday or d.weekday() == 6):
             r.warnings.append("Arbeit an Sonn-/Feiertag")
         if r.first_start and prev_end:

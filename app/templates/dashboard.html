@@ -10,7 +10,7 @@
       {% else %}<span class="badge badge-off">Nicht eingestempelt</span>{% endif %}
     </div>
     <div class="clock" id="clock" data-tz="{{ tz.key }}">--:--:--</div>
-    <div class="muted">{{ today|date_de }}{% if today_r.holiday %} · <span class="badge badge-holiday">{{ today_r.holiday }}</span>{% endif %}</div>
+    <div class="muted">{{ today|date_de }}{% if today_r.holiday %} · <span class="badge badge-holiday">{{ today_r.holiday }}</span>{% endif %}{% if today_r.absence %} · <span class="badge cal-{{ today_r.absence }}">{{ absence_labels[today_r.absence] }}{{ ' ½' if today_r.absence_half }}</span>{% endif %}</div>
 
     {% if error %}<div class="alert alert-error">Dieser Stempel ist gerade nicht möglich. Die Seite zeigt jetzt den aktuellen Stand.</div>{% endif %}
 
@@ -81,6 +81,21 @@
     </section>
 
     <section class="card">
+      <div class="row spread"><h2>Urlaub {{ today.year }}</h2><a class="small" href="/abwesenheiten">Abwesenheiten ›</a></div>
+      {% if vacation.active %}
+      <div class="grid grid-2">
+        <div><div class="kpi-label">Noch verfügbar</div><div class="kpi">{{ vacation.available|days }} Tage</div></div>
+        <div><div class="kpi-label">Genommen / geplant / beantragt</div><div class="kpi">{{ vacation.taken|days }} / {{ vacation.planned|days }} / {{ vacation.requested|days }}</div></div>
+      </div>
+      {% if vacation.carryover_at_risk > 0 %}<p class="small neg">{{ vacation.carryover_at_risk|days }} Tage Resturlaub verfallen am {{ vacation.carryover_expires.strftime('%d.%m.%Y') }}.</p>{% endif %}
+      {% else %}<p class="muted small">Noch kein Urlaubskonto.</p>{% endif %}
+      {% if pending_count %}<p><a class="btn" href="/antraege">{{ pending_count }} offene{{ 'r' if pending_count == 1 }} Antrag{{ 'e' if pending_count != 1 }} prüfen</a></p>{% endif %}
+      {% if upcoming %}
+      <ul class="upcoming small">{% for a in upcoming %}<li><span class="badge cal-{{ a.kind }}">{{ absence_labels[a.kind] }}</span> {{ a.start_date.strftime('%d.%m.') }}{% if a.end_date != a.start_date %}–{{ a.end_date.strftime('%d.%m.%Y') }}{% endif %} {% if a.status == 'requested' %}<span class="badge status-requested">beantragt</span>{% endif %}</li>{% endfor %}</ul>
+      {% endif %}
+    </section>
+
+    <section class="card">
       <div class="row spread"><h2>Diese Woche</h2><span class="muted small">{{ week_net|hm }} von {{ week_target|hm }} h</span></div>
       <table class="small">
         <thead><tr><th>Tag</th><th class="num">Ist</th><th class="num">Soll</th><th class="num">Diff.</th></tr></thead>
@@ -89,6 +104,7 @@
           <tr class="{{ 'today' if r.day == today }} {{ 'weekend' if r.day.weekday() >= 5 }} {{ 'holiday' if r.holiday }}">
             <td><a href="/mitarbeiter/{{ me.id }}/tag/{{ r.day.isoformat() }}">{{ WEEKDAYS[r.day.weekday()] }} {{ r.day.strftime('%d.%m.') }}</a>
               {% if r.holiday %}<span class="badge badge-holiday">{{ r.holiday }}</span>{% endif %}
+              {% if r.absence %}<span class="badge cal-{{ r.absence }}">{{ absence_labels[r.absence] }}{{ ' ½' if r.absence_half }}</span>{% endif %}
               {% if r.warnings and r.day != today %}<span class="badge badge-warn">!</span>{% endif %}</td>
             <td class="num">{{ r.net_minutes|hm }}</td>
             <td class="num">{{ r.target_minutes|hm }}</td>
