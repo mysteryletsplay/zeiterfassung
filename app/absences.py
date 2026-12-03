@@ -8,7 +8,7 @@ from datetime import date, timedelta
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app import mailer
+from app import mailer, sysconfig
 from app.audit import write_audit
 from app.config import settings
 from app.models import Absence, User
@@ -113,8 +113,8 @@ def account_start(user: User) -> date:
     return max(user.balance_start_date, user.entry_date)
 
 
-def _carry_expiry(year: int) -> date | None:
-    v = settings.vacation_carryover_until
+def _carry_expiry(db: Session, year: int) -> date | None:
+    v = sysconfig.rule(db, "vacation_carryover_until", settings.vacation_carryover_until)
     if not v:
         return None
     month, day = (int(x) for x in v.split("-"))
@@ -189,7 +189,7 @@ def _year_end(db: Session, user: User, year: int) -> float:
     """Resturlaub am Ende des Jahres (nur genehmigte Tage) -> Übertrag ins Folgejahr."""
     ent, carry, days = _year_numbers(db, user, year, ("approved",))
     used = sum(v for _, v, _ in days)
-    expiry = _carry_expiry(year)
+    expiry = _carry_expiry(db, year)
     usable = carry if expiry is None else min(carry, sum(v for d, v, _ in days if d <= expiry))
     return ent + usable - used
 
@@ -208,7 +208,7 @@ def vacation_account(db: Session, user: User, year: int, *, today: date | None =
             acc.taken += v
         else:
             acc.planned += v
-    expiry = _carry_expiry(year)
+    expiry = _carry_expiry(db, year)
     used = sum(v for _, v, _ in days)
     if expiry is None or carry <= 0:
         acc.year_end = ent + carry - used
@@ -278,7 +278,7 @@ def _validate(db: Session, user: User, kind: str, start: date, end: date, half: 
     if half:
         if start != end:
             raise AbsenceError("Halbe Tage nur für einen einzelnen Tag")
-        if not settings.allow_half_days or kind not in ("vacation", "flextime", "sick"):
+        if not sysconfig.rule(db, "allow_half_days", settings.allow_half_days) or kind not in ("vacation", "flextime", "sick"):
             raise AbsenceError("Halbe Tage sind hier nicht möglich")
     if start < user.entry_date or (user.exit_date and end > user.exit_date):
         raise AbsenceError("Zeitraum liegt außerhalb der Beschäftigung")

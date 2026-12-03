@@ -64,3 +64,9 @@
   var dash = document.getElementById("dashboard");
   if (dash) { setTimeout(function () { window.location.reload(); }, 5 * 60 * 1000); }
 })();
+
+// Fortschrittsbalken (Breite per data-width, da keine Inline-Styles erlaubt sind)
+document.querySelectorAll("[data-width]").forEach(function (el) {
+  var w = parseInt(el.getAttribute("data-width"), 10);
+  if (!isNaN(w)) { el.style.width = Math.max(0, Math.min(100, w)) + "%"; }
+});

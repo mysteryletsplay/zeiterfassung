@@ -3,13 +3,21 @@
 {% block content %}
 {% if errors %}<div class="alert alert-error"><ul>{% for e in errors %}<li>{{ e }}</li>{% endfor %}</ul></div>{% endif %}
 {% if info %}<div class="alert alert-ok">{{ info }}</div>{% endif %}
+<div class="card row spread">
+  <div><h1>Einstellungen</h1>
+    <p class="small muted">Alles, was die Zeiterfassung mit eurer Umgebung verbindet. Schritt für Schritt geht es im
+      <a href="/admin/einrichtung">Einrichtungs-Assistenten</a>.</p></div>
+</div>
 <form method="post" action="/admin/einstellungen" autocomplete="off">
   <input type="hidden" name="csrf_token" value="{{ csrf }}">
   {% for sec, title in sections %}
-  <div class="card">
-    <h2>{{ title }}</h2>
-    {% if sec == 'ad' %}<p class="small muted">Wird nur gelesen, nie ins AD geschrieben. Ein Dienstkonto ist nicht nötig: beim
-      <a href="/admin/ad-import">Import</a> meldest du dich mit deinem eigenen AD-Konto an.</p>{% endif %}
+  <div class="card" id="{{ sec }}">
+    <div class="row spread"><h2>{{ title }}</h2>
+      {% if sec == 'mail' %}<span class="badge {{ 'status-approved' if smtp_ok else '' }}">{{ 'Testmail erfolgreich' if smtp_ok else 'noch nicht getestet' }}</span>{% endif %}
+      {% if sec == 'ad' %}<span class="badge {{ 'status-approved' if ad_ok else '' }}">{{ 'Verbindung erfolgreich' if ad_ok else 'noch nicht getestet' }}</span>{% endif %}
+    </div>
+    {% if sec == 'ad' %}<p class="small muted">Wird nur gelesen, nie ins AD geschrieben. Ein Dienstkonto ist nicht nötig.
+      Leer lassen, wenn ihr kein AD anbinden wollt.</p>{% endif %}
     {% if sec == 'login' %}
       <p class="small muted">Der Sicherheitsschlüssel (YubiKey) ist in beiden Fällen zusätzlich Pflicht.
         Bei „Windows-Passwort“ melden sich alle aus dem AD übernommenen Mitarbeiter ({{ ad_users }}) mit ihrem Windows-Benutzernamen
@@ -21,31 +29,33 @@
     {% endif %}
     <div class="form-grid">
     {% for f in fields if f.section == sec %}
-      <div class="{{ 'full' if f.kind == 'choice' and sec == 'login' }}">
+      <div class="{{ 'full' if (f.kind == 'choice' and sec == 'login') }}">
+        {% if f.kind == 'bool' %}
+          <label class="check-inline"><input type="checkbox" id="f_{{ f.key }}" name="{{ f.key }}" {{ 'checked' if values[f.key] in ('true', '1', 'on', 'ja', 'yes') }}> {{ f.label }}</label>
+        {% else %}
         <label for="f_{{ f.key }}">{{ f.label }}</label>
         {% if f.kind == 'choice' %}
           <select id="f_{{ f.key }}" name="{{ f.key }}">{% for v, l in f.choices %}<option value="{{ v }}" {{ 'selected' if values[f.key] == v }}>{{ l }}</option>{% endfor %}</select>
-        {% elif f.kind == 'bool' %}
-          <label class="check"><input type="checkbox" id="f_{{ f.key }}" name="{{ f.key }}" {{ 'checked' if values[f.key] in ('true', '1', 'on', 'ja', 'yes') }}> ja</label>
         {% elif f.kind == 'secret' %}
           {% if secrets_possible %}
           <input id="f_{{ f.key }}" name="{{ f.key }}" type="password" maxlength="256" autocomplete="new-password"
                  placeholder="{{ 'gespeichert – leer lassen = unverändert' if secret_set[f.key] else 'nicht gesetzt' }}">
-          {% if secret_set[f.key] and source[f.key] == 'ui' %}<label class="check small"><input type="checkbox" name="{{ f.key }}__clear"> Passwort löschen</label>{% endif %}
+          {% if secret_set[f.key] %}<label class="check-inline small"><input type="checkbox" name="{{ f.key }}__clear"> Passwort löschen</label>{% endif %}
           {% else %}
-          <input id="f_{{ f.key }}" type="password" disabled placeholder="{{ 'aus .env' if secret_set[f.key] else 'ATTEST_KEY fehlt' }}">
-          <div class="small muted">Zum Speichern muss ATTEST_KEY in der .env gesetzt sein.</div>
+          <input id="f_{{ f.key }}" type="password" disabled placeholder="Schlüssel fehlt">
+          <div class="small muted">ATTEST_KEY fehlt in der .env – bitte mit install.sh installieren.</div>
           {% endif %}
         {% else %}
           <input id="f_{{ f.key }}" name="{{ f.key }}" value="{{ values[f.key] }}" maxlength="500" placeholder="{{ f.placeholder }}"
                  {{ 'inputmode=numeric' if f.kind == 'int' }}>
         {% endif %}
+        {% endif %}
         {% if f.help %}<div class="small muted">{{ f.help }}</div>{% endif %}
-        {% if source[f.key] == 'env' %}<div class="small muted">Wert stammt aus der .env.</div>{% endif %}
       </div>
     {% endfor %}
     </div>
     {% if sec == 'ad' and ad_cfg.configured %}<p class="small">Suchbasis: <code>{{ ad_cfg.base_dn }}</code></p>{% endif %}
+    {% if sec in ('mail', 'ad') %}<p class="small muted">Erst speichern, dann unten testen.</p>{% endif %}
   </div>
   {% endfor %}
   <div class="card row">
@@ -53,6 +63,27 @@
     <span class="small muted">Passwörter werden verschlüsselt gespeichert und nie wieder angezeigt. Jede Änderung steht im Protokoll.</span>
   </div>
 </form>
+
+<div class="card" id="zertifikat">
+  <h2>Zertifikat der Firma (optional)</h2>
+  <p class="small muted">Nur nötig, wenn Domain-Controller oder Mailserver ein Zertifikat eurer eigenen Zertifizierungsstelle
+    haben (typisch bei AD). Dann hier das <strong>Stammzertifikat</strong> hochladen – als .cer/.crt aus Windows
+    (DER oder Base64) oder .pem. Kein privater Schlüssel!</p>
+  {% if ca %}
+  <ul class="small">{% for c in ca %}<li><code>{{ c.subject }}</code> – gültig bis {{ c.until|date_de }}{% if not c.ca %} <span class="badge status-rejected">kein CA-Zertifikat</span>{% endif %}</li>{% endfor %}</ul>
+  <form method="post" action="/admin/einstellungen/zertifikat/entfernen" class="inline-form" data-confirm="Zertifikat entfernen?">
+    <input type="hidden" name="csrf_token" value="{{ csrf }}"><button class="btn-link" type="submit">Entfernen</button>
+  </form>
+  {% endif %}
+  <form method="post" action="/admin/einstellungen/zertifikat" enctype="multipart/form-data" class="form-grid">
+    <input type="hidden" name="csrf_token" value="{{ csrf }}">
+    <div><label for="ca_file">Datei</label><input id="ca_file" name="file" type="file" accept=".cer,.crt,.pem,.der"></div>
+    <div class="full"><label for="ca_pem">… oder Text einfügen (-----BEGIN CERTIFICATE----- …)</label>
+      <textarea id="ca_pem" name="pem" rows="3" maxlength="65536"></textarea></div>
+    <div><button type="submit">{{ 'Ersetzen' if ca else 'Hochladen' }}</button></div>
+  </form>
+</div>
+
 <div class="card">
   <h2>Prüfen</h2>
   <div class="row">
@@ -60,8 +91,12 @@
       <input type="hidden" name="csrf_token" value="{{ csrf }}">
       <button type="submit">Testmail an {{ me.email }} senden</button>
     </form>
-    <a class="btn" href="/admin/ad-import">AD-Verbindung testen / Mitarbeiter übernehmen</a>
+    <form method="post" action="/admin/einstellungen/ad-test" class="inline-form">
+      <input type="hidden" name="csrf_token" value="{{ csrf }}">
+      <button type="submit">AD-Verbindung testen</button>
+    </form>
+    <a class="btn" href="/admin/ad-import">Mitarbeiter aus AD übernehmen</a>
   </div>
-  <p class="small muted">Erst speichern, dann prüfen. Der AD-Test zeigt nur eine Vorschau und legt nichts an.</p>
+  <p class="small muted">Der AD-Test prüft Netzwerk, Firewall und Zertifikat ohne Anmeldung. Bei einem Fehler steht dort die vermutliche Ursache.</p>
 </div>
 {% endblock %}

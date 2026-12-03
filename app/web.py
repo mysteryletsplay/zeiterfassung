@@ -175,6 +175,10 @@ async def admin_csrf(request: Request, ctx: Ctx = Depends(admin)) -> Ctx:
 
 def render(request: Request, name: str, ctx: Ctx | None = None, status_code: int = 200, **kw):
     data = {"request": request, "me": ctx.user if ctx else None, "csrf": ctx.csrf if ctx else None}
+    db = ctx.db if ctx else kw.pop("db", None)
+    if db is not None:
+        from app import sysconfig
+        data["company_name"] = sysconfig.company_name(db)
     if ctx and ctx.user.role != "employee":
         from app import absences, corrections
         data["pending_count"] = (len(absences.pending_for(ctx.db, ctx.user))

@@ -1,0 +1,29 @@
+{% extends "base.html" %}
+{% block title %}Ersteinrichtung{% endblock %}
+{% block content %}
+<div class="login-wrap">
+  <div class="card login-card wide">
+    <div class="brand"><span class="brand-dot"></span>Zeiterfassung</div>
+    <h1>Ersteinrichtung</h1>
+    <p class="small muted">Lege den ersten Administrator an. Den <strong>Einrichtungscode</strong> hat install.sh am Ende angezeigt
+      (oder auf dem Server: <code>docker compose exec app python -m app.cli setup-code</code>).
+      Danach registrierst du deinen YubiKey, und der Assistent führt dich durch den Rest.</p>
+    {% if errors %}<div class="alert alert-error"><ul>{% for e in errors %}<li>{{ e }}</li>{% endfor %}</ul></div>{% endif %}
+    <form method="post" action="/einrichtung" autocomplete="off" class="form-grid">
+      <div class="full"><label for="code">Einrichtungscode</label>
+        <input id="code" name="code" required maxlength="40" placeholder="XXXX-XXXX-XXXX-XXXX" autofocus></div>
+      <div><label for="first_name">Vorname</label><input id="first_name" name="first_name" value="{{ v.first_name or '' }}" required maxlength="100"></div>
+      <div><label for="last_name">Nachname</label><input id="last_name" name="last_name" value="{{ v.last_name or '' }}" required maxlength="100"></div>
+      <div><label for="email">Dienstliche E-Mail</label><input id="email" name="email" type="email" value="{{ v.email or '' }}" required maxlength="254"></div>
+      <div><label for="username">Benutzername</label><input id="username" name="username" value="{{ v.username or '' }}" required maxlength="64" placeholder="z. B. admin.it"></div>
+      <div><label for="personnel_no">Personalnummer</label><input id="personnel_no" name="personnel_no" value="{{ v.personnel_no or '' }}" required maxlength="32"></div>
+      <div></div>
+      <div><label for="password">Passwort</label><input id="password" name="password" type="password" required minlength="12" maxlength="256" autocomplete="new-password"></div>
+      <div><label for="password2">Passwort wiederholen</label><input id="password2" name="password2" type="password" required maxlength="256" autocomplete="new-password"></div>
+      <div class="full small muted">Mindestens 12 Zeichen und 3 von: Kleinbuchstaben, Großbuchstaben, Ziffern, Sonderzeichen.
+        Dieses Konto behält auch später ein eigenes Passwort – es ist euer Notfallzugang, falls der Domain-Controller ausfällt.</div>
+      <div><button class="btn-primary" type="submit">Administrator anlegen</button></div>
+    </form>
+  </div>
+</div>
+{% endblock %}

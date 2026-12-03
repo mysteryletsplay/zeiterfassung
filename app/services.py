@@ -8,6 +8,7 @@ from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
 from app.audit import write_audit
+from app import sysconfig
 from app.config import settings
 from app.holidays import public_holidays
 from app.models import Absence, Holiday, TimeEvent, User, user_approvers
@@ -118,7 +119,7 @@ def day_results(db: Session, user: User, start: date, end: date, now: datetime |
         entry_date=user.entry_date,
         exit_date=user.exit_date,
         now=now,
-        auto_break=settings.auto_break_deduction,
+        auto_break=sysconfig.rule(db, "auto_break_deduction", settings.auto_break_deduction),
         absences=absence_map(db, user.id, start, end),
     )
 
@@ -137,11 +138,12 @@ def balance(db: Session, user: User, until: date, now: datetime | None = None) -
     if until < start:
         return Balance(until, user.opening_balance_minutes)
     results = day_results(db, user, start, until, now)
+    expire = sysconfig.rule(db, "overtime_expires_year_end", settings.overtime_expires_year_end)
     total = user.opening_balance_minutes
     year = start.year
     for r in results:
         if r.day.year != year:
-            if settings.overtime_expires_year_end:
+            if expire:
                 total = min(total, 0)  # Plusstunden verfallen zum Jahreswechsel, Minusstunden bleiben
             year = r.day.year
         total += r.diff_minutes

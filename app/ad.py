@@ -68,7 +68,7 @@ def _server(cfg: AdConfig) -> Server:
     if cfg.security not in ("ldaps", "starttls"):
         raise AdError("Unverschlüsseltes LDAP ist nicht erlaubt")
     # Standard-SSL-Kontext von Python (TLS >= 1.2) + Prüfung von Zertifikat und Servername
-    tls = Tls(validate=ssl.CERT_REQUIRED, ca_certs_file=cfg.ca_file or None)
+    tls = Tls(validate=ssl.CERT_REQUIRED, ca_certs_data=cfg.ca_pem or None)
     return Server(cfg.server, port=cfg.port, use_ssl=cfg.security == "ldaps", tls=tls, get_info=NONE,
                   connect_timeout=5)
 
@@ -92,7 +92,8 @@ def _connect(cfg: AdConfig, user: str, password: str) -> Connection:
     conn = Connection(_server(cfg), user=user, password=password, authentication=SIMPLE, auto_bind=False,
                       raise_exceptions=False, receive_timeout=10, read_only=True)
     try:
-        if not conn.open():
+        conn.open()  # wirft bei Netzwerk-/Zertifikatsfehlern, gibt sonst nichts zurück
+        if conn.closed:
             raise AdUnavailable("Domain-Controller nicht erreichbar")
         if cfg.security == "starttls" and not conn.start_tls():
             raise AdUnavailable("StartTLS mit dem Domain-Controller fehlgeschlagen")
@@ -103,6 +104,42 @@ def _connect(cfg: AdConfig, user: str, password: str) -> Connection:
         log.warning("AD-Verbindung fehlgeschlagen: %s", type(e).__name__)
         raise AdUnavailable("Domain-Controller nicht erreichbar oder Zertifikat ungültig") from None
     return conn
+
+
+def _explain(exc: Exception) -> str:
+    text = str(exc).lower()
+    if "certificate" in text or "ssl" in text or "tls" in text:
+        return ("Das Zertifikat des Domain-Controllers wird nicht vertraut. Lade unter „Zertifikat der Firma“ das "
+                "Stammzertifikat eurer Zertifizierungsstelle hoch und prüfe, ob der Servername genau so im Zertifikat steht.")
+    if any(t in text for t in ("name or service not known", "getaddrinfo", "nodename", "invalid server address")):
+        return "Der Servername ist unbekannt (DNS). Bitte Schreibweise prüfen oder die IP-Adresse eintragen."
+    if "timed out" in text or "timeout" in text:
+        return "Keine Antwort vom Domain-Controller. Vermutlich blockiert eine Firewall den Port."
+    if "refused" in text:
+        return "Der Domain-Controller lehnt die Verbindung auf diesem Port ab (Port oder Verschlüsselung falsch?)."
+    return "Domain-Controller nicht erreichbar."
+
+
+def check_connection(cfg: AdConfig) -> str:
+    """Prüft Netzwerk und verschlüsselte Verbindung zum DC, ohne Anmeldung. Gibt eine Erfolgsmeldung zurück
+    oder wirft AdError mit einer verständlichen Ursache."""
+    if not cfg.server or not cfg.domain:
+        raise AdError("Bitte zuerst Domain-Controller und Domäne eintragen und speichern.")
+    conn = Connection(_server(cfg), auto_bind=False, raise_exceptions=False, receive_timeout=10, read_only=True)
+    try:
+        conn.open()
+        if conn.closed:
+            raise AdError(_explain(Exception(str(conn.last_error or ""))))
+        if cfg.security == "starttls" and not conn.start_tls():
+            raise AdError("StartTLS wurde vom Domain-Controller abgelehnt. LDAPS (Port 636) versuchen.")
+    except LDAPException as e:
+        raise AdError(_explain(e)) from None
+    finally:
+        try:
+            conn.unbind()
+        except Exception:
+            pass
+    return f"Verschlüsselte Verbindung zu {cfg.server}:{cfg.port} steht, Zertifikat ist gültig."
 
 
 def authenticate(cfg: AdConfig, upn: str, password: str) -> bool:

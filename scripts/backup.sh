@@ -19,3 +19,5 @@ openssl enc -d -aes-256-cbc -pbkdf2 -iter 600000 -pass "file:$KEY" -in "$FILE" \
   | docker compose exec -T db pg_restore --list > /dev/null
 find "$DEST" -name 'zeit_*.dump.enc' -mtime +"$KEEP_DAYS" -delete
 echo "$(date -Iseconds) Backup OK: $FILE"
+# Zeitpunkt in der Zeiterfassung vermerken (Admin → Einrichtung zeigt ihn an)
+docker compose exec -T app python -m app.cli backup-ok >/dev/null 2>&1 || true

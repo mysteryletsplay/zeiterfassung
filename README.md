@@ -25,7 +25,8 @@ Webbasierte Zeiterfassung für den Betrieb auf dem eigenen Server. Mitarbeiter s
 | Export | Monatsnachweis je Mitarbeiter als Excel und CSV (mit Abwesenheiten), Monatsübersicht aller Mitarbeiter als Excel inkl. Urlaubs-, Krankheits- und Gleitzeittagen. |
 | Protokoll | Jede Aktion (Login, Stempel, Korrektur, Export, Änderung) im manipulationssicheren Protokoll. |
 | Zwei-Faktor | FIDO2-Sicherheitsschlüssel (YubiKey) – **Pflicht für alle**, genau ein Schlüssel pro Person. |
-| Einstellungen | Admin → Einstellungen: Domain-Controller, AD-Gruppe, Mailserver und Art der Anmeldung in der Oberfläche eintragen, mit Testmail. Passwörter werden verschlüsselt gespeichert. |
+| Installation | `sudo ./install.sh zeit.firma.local` – erzeugt alle Schlüssel, startet alles, richtet das Backup ein. Danach **alles im Browser**: Ersteinrichtung mit Einrichtungscode, dann der **Einrichtungs-Assistent** mit Checkliste. |
+| Einstellungen | Firmenname, Regeln (Pausenabzug, halbe Tage, Verfall Resturlaub/Überstunden, Attest-Frist), Mailserver mit Testmail, Active Directory mit Verbindungstest, Zertifikat der Firma hochladen, Art der Anmeldung. Passwörter werden verschlüsselt gespeichert. |
 | Active Directory | **Einmaliger Import** der Mitarbeiter aus einer AD-Gruppe (Name, Benutzername, Personalnummer, E-Mail, Abteilung, Vorgesetzter → Genehmiger) mit Vorschau – ohne Dienstkonto. Optional **Anmeldung mit dem Windows-Passwort** (plus YubiKey). |
 
 ## Sicherheit
@@ -86,49 +87,86 @@ Ein Admin kann seinen eigenen Schlüssel nicht selbst zurücksetzen. Das überni
 
 ## Installation
 
-Voraussetzung ist ein Linux-Server, z. B. eine VM mit Ubuntu 24.04 LTS, 2 CPU, 4 GB RAM und 50 GB Platte, mit installiertem Docker Engine und Compose-Plugin.
+Fertige Software: **ein Befehl auf dem Server, alles andere im Browser.**
 
-1. **DNS-Eintrag** anlegen, z. B. `zeit.firma.local` → IP des Servers.
+**Voraussetzung:** ein Linux-Server, z. B. eine VM mit Ubuntu 24.04 LTS (2 CPU, 4 GB RAM, 50 GB Platte), mit Docker
+(`curl -fsSL https://get.docker.com | sudo sh`) und einem DNS-Eintrag, z. B. `zeit.firma.local` → IP des Servers.
 
-2. **Code auf den Server holen und Passwörter erzeugen:**
-   ```bash
-   git clone <repo-url> /opt/zeiterfassung && cd /opt/zeiterfassung
-   cp .env.example .env && chmod 600 .env
-   openssl rand -hex 32     # einmal für OWNER_DB_PASSWORD, einmal für APP_DB_PASSWORD
-   openssl rand -base64 32  # für ATTEST_KEY (Verschlüsselung der Atteste)
-   nano .env                # SITE_HOST, COMPANY_NAME, beide Passwörter und ATTEST_KEY eintragen
-   ```
+### 1. Installieren (einmalig, ca. 5 Minuten)
 
-3. **Zertifikat** (eine der beiden Varianten):
-   - **Empfohlen bei Active Directory:** Zertifikat für `zeit.firma.local` über die AD-Zertifikatsdienste ausstellen. Als `certs/cert.pem` (inkl. Zwischenzertifikat) und `certs/key.pem` ablegen, dann in `.env` `TLS_MODE=files` setzen.
-   - **Ohne eigene CA:** `TLS_MODE=internal`. Caddy erzeugt dann eine eigene CA. Deren Stammzertifikat per Gruppenrichtlinie an alle PCs verteilen (siehe Schritt 5).
+```bash
+sudo git clone <repo-url> /opt/zeiterfassung
+cd /opt/zeiterfassung
+sudo ./install.sh zeit.firma.local
+```
 
-4. **Starten und ersten Admin anlegen:**
-   ```bash
-   docker compose up -d --build
-   docker compose exec app python -m app.cli create-admin \
-     --username admin --email it@firma.de --first-name Vorname --last-name Nachname --personnel-no 1
-   ```
-   Das Einmal-Passwort wird nur einmal angezeigt. Beim ersten Login muss es geändert werden.
+`install.sh` erledigt alles, was auf dem Server nötig ist:
+- erzeugt alle Passwörter und Schlüssel (`.env`, `backup.key`); niemand muss Passwörter ausdenken oder eintippen,
+- baut und startet Datenbank, Anwendung und HTTPS (Caddy),
+- richtet das **tägliche verschlüsselte Backup** ein (2:15 Uhr, Ordner `backups/`),
+- legt das Stammzertifikat für die Browser als `caddy-root.crt` ab,
+- zeigt am Ende die Adresse und den **Einrichtungscode** an.
 
-5. **Nur bei `TLS_MODE=internal`:** Stammzertifikat holen und per GPO verteilen (Computerkonfiguration → Windows-Einstellungen → Sicherheitseinstellungen → Richtlinien für öffentliche Schlüssel → Vertrauenswürdige Stammzertifizierungsstellen):
-   ```bash
-   docker compose cp caddy:/data/caddy/pki/authorities/local/root.crt ./caddy-root.crt
-   ```
+> **Danach:** `.env` und `backup.key` in den Passwort-Tresor kopieren. Ohne sie lassen sich Backups und Atteste nicht wiederherstellen.
+> `caddy-root.crt` per Gruppenrichtlinie an alle PCs verteilen (Computerkonfiguration → Richtlinien → Windows-Einstellungen → Sicherheitseinstellungen → Richtlinien für öffentliche Schlüssel → Vertrauenswürdige Stammzertifizierungsstellen). Wer schon ein Zertifikat aus den AD-Zertifikatsdiensten hat: als `certs/cert.pem` (mit Zwischenzertifikat) und `certs/key.pem` ablegen und `install.sh` erneut starten.
 
-6. **YubiKeys:** Jeder Mitarbeiter bekommt einen eigenen YubiKey und registriert ihn beim ersten Login, direkt nach dem Passwortwechsel. Der erste Admin macht das genauso.
+### 2. Ersteinrichtung im Browser
 
-7. **Mitarbeiter anlegen:** Am schnellsten aus dem AD (Admin → Einstellungen, dann Admin → Mitarbeiter → „Aus AD übernehmen“, siehe [Active Directory](#active-directory)). Oder von Hand: Admin → Mitarbeiter → „Neuer Mitarbeiter“. Startwerte aus der bisherigen Excel eintragen: Saldo zum Stichtag und Resturlaub. Vorgesetzte zuordnen, mehrere sind möglich. Die Personalabteilung bekommt die Rolle **Personal**.
+`https://zeit.firma.local/einrichtung` öffnen, den Einrichtungscode eingeben und den ersten Administrator anlegen.
+Danach registrierst du deinen YubiKey. Dieses Konto behält immer ein eigenes Passwort und ist damit euer **Notfallzugang**.
 
-   **Am einfachsten über den Excel-Import:** Auswertung → Excel-Import, die bisherige Zeitsaldo-Datei des Mitarbeiters hochladen, Stichtag wählen (z. B. „Ende November“), Vorschau prüfen, übernehmen. Der Mitarbeiter muss vorher angelegt sein; zugeordnet wird über Personalnummer oder Namen.
+Code verloren oder abgelaufen (gilt 7 Tage)? Auf dem Server: `docker compose exec app python -m app.cli setup-code`
 
-   **Resturlaub zum Start** = alle Urlaubstage, die im Startjahr ab dem Stichtag noch zur Verfügung stehen (Rest aus dem Vorjahr plus Rest aus dem laufenden Jahr). Ab dem Folgejahr rechnet das System selbst: Jahresanspruch plus übrig gebliebene Tage. Im Eintritts- und Austrittsjahr wird der Anspruch anteilig gerechnet (1/12 je vollem Monat, § 5 BUrlG).
+### 3. Einrichtungs-Assistent
 
-8. **`ATTEST_KEY` sichern:** Den Schlüssel zusätzlich zum `backup.key` im Passwort-Tresor ablegen. Ohne ihn sind gespeicherte Atteste nicht mehr lesbar, auch nicht aus einem Backup.
+Nach dem Login zeigt die Startseite „Einrichtung noch nicht abgeschlossen“. Der **Assistent** (Einstellungen → Einrichtung) führt Schritt für Schritt durch und zeigt bei jedem Schritt, ob er erledigt ist:
+
+Bildschirmfotos: [Ersteinrichtung](docs/screenshots/16-ersteinrichtung.png) · [Assistent](docs/screenshots/17-einrichtungs-assistent.png) · [Einstellungen](docs/screenshots/14-einstellungen.png)
+
+| Schritt | Wo | Hinweis |
+|---|---|---|
+| 1. Firmenname und Regeln | Einstellungen → Allgemein / Regeln | Pausenabzug, halbe Tage, Verfall von Resturlaub (Standard 31.03.) und Überstunden, Aufbewahrung von Attesten |
+| 2. Mailserver | Einstellungen → Mailserver | eintragen, speichern, **Testmail senden** |
+| 3. Active Directory | Einstellungen → Active Directory | Domain-Controller, Domäne und AD-Gruppe eintragen, speichern, **AD-Verbindung testen**. Der Test sagt, was fehlt (siehe unten) |
+| 4. Mitarbeiter | Mitarbeiter → Aus AD übernehmen | einmaliger Import mit Vorschau, ohne Dienstkonto |
+| 5. Personal und Vorgesetzte | Mitarbeiter | Rolle „Personal“ vergeben, Genehmiger prüfen |
+| 6. Startwerte (optional) | Auswertung → Excel-Import | Saldo und Resturlaub aus der bisherigen Excel |
+| 7. Freie Tage (optional) | Auswertung → Freie Tage | z. B. 24.12./31.12. als halbe Tage (ein Klick) |
+| 8. Anmeldung (empfohlen) | Einstellungen → Anmeldung | auf **Windows-Passwort** umstellen, erst nach dem Import |
+| 9. Backup | – | zeigt, wann das letzte Backup lief (Warnung nach 2 Tagen) |
+
+**Was der AD-Verbindungstest meldet und was zu tun ist:**
+
+| Meldung | Lösung |
+|---|---|
+| „Zertifikat … wird nicht vertraut“ | Unter Einstellungen → *Zertifikat der Firma* das Stammzertifikat eurer Zertifizierungsstelle hochladen (`.cer` aus Windows geht direkt). Servername genau so eintragen, wie er im Zertifikat des DC steht. |
+| „Keine Antwort … Firewall“ | Vom Server zum DC **TCP 636** freigeben (bzw. 389 bei StartTLS). |
+| „Servername ist unbekannt (DNS)“ | Schreibweise prüfen oder IP-Adresse eintragen. |
+| „lehnt die Verbindung ab“ | Port bzw. Verschlüsselung (LDAPS/StartTLS) prüfen. |
+
+Das Gleiche gilt für den Mailserver: Hat er ein Zertifikat der eigenen CA, reicht dasselbe hochgeladene Stammzertifikat.
+
+**Ohne Active Directory** geht es auch: Schritt 3 überspringen und Mitarbeiter unter Mitarbeiter → „Neuer Mitarbeiter“ anlegen. Jeder bekommt dann ein Einmal-Passwort.
+
+**Resturlaub zum Start** = alle Urlaubstage, die im Startjahr ab dem Stichtag noch zur Verfügung stehen (Rest aus dem Vorjahr plus Rest aus dem laufenden Jahr). Ab dem Folgejahr rechnet das System selbst: Jahresanspruch plus übrig gebliebene Tage. Im Eintritts- und Austrittsjahr wird der Anspruch anteilig gerechnet (1/12 je vollem Monat, § 5 BUrlG).
+
+<details><summary>Ohne install.sh (von Hand)</summary>
+
+```bash
+cp .env.example .env && chmod 600 .env
+openssl rand -hex 32     # einmal für OWNER_DB_PASSWORD, einmal für APP_DB_PASSWORD
+openssl rand -base64 32  # für ATTEST_KEY
+nano .env                # SITE_HOST, beide Passwörter und ATTEST_KEY eintragen
+openssl rand -hex 32 > backup.key && chmod 600 backup.key
+docker compose up -d --build
+docker compose exec app python -m app.cli setup-code    # Einrichtungscode
+```
+Backup per cron: `15 2 * * * cd /opt/zeiterfassung && ./scripts/backup.sh >> backups/backup.log 2>&1`
+</details>
 
 ## E-Mail-Benachrichtigungen
 
-**Einfachster Weg:** Admin → **Einstellungen** → Abschnitt „Mailserver (SMTP)“ ausfüllen, speichern, „Testmail senden“. Das Passwort wird dort verschlüsselt gespeichert (Schlüssel aus `ATTEST_KEY`, liegt nur in der `.env`) und nie wieder angezeigt. Die Variablen in der `.env` (unten) funktionieren weiterhin; ein Wert aus der Oberfläche hat Vorrang.
+**So geht's:** Einstellungen → Abschnitt „Mailserver (SMTP)“ ausfüllen, speichern, „Testmail senden“. Das Passwort wird dort verschlüsselt gespeichert (Schlüssel aus `ATTEST_KEY`, liegt nur in der `.env`) und nie wieder angezeigt. Die Variablen in der `.env` (unten) funktionieren weiterhin; ein Wert aus der Oberfläche hat Vorrang.
 
 Das System verschickt E-Mails: „Antrag: Urlaub …“ an die Vorgesetzten (hat jemand keine, an Personal), „Urlaub genehmigt/abgelehnt“ an den Mitarbeiter, Krankmeldungen an Vorgesetzte und Personal (nur Zeitraum, ohne Bemerkung und ohne Attest) sowie Hinweise bei Stornierungen. Mails werden erst nach dem Speichern im Hintergrund verschickt; fällt der Mailserver aus, geht in der Zeiterfassung nichts verloren (der Fehler steht im Log: `docker compose logs app`). Die Zugangsdaten des Mailservers werden **von Hand** in die `.env` eingetragen, die Vorlage steht unten in `.env.example`:
 
@@ -139,7 +177,7 @@ Das System verschickt E-Mails: „Antrag: Urlaub …“ an die Vorgesetzten (hat
 | `SMTP_STARTTLS` | `true` | Verschlüsselung zum Mailserver |
 | `SMTP_USER` / `SMTP_PASSWORD` | `zeiterfassung@firma.de` | Konto zum Versenden (eigenes Funktionspostfach empfohlen) |
 | `SMTP_FROM` | `Zeiterfassung <zeiterfassung@firma.de>` | Absender |
-| `SMTP_CA_FILE` | `/mail-ca/ca.pem` | Nur nötig, wenn das Zertifikat des Mailservers von einer internen CA stammt: CA-Zertifikat als `mail-ca/ca.pem` ablegen |
+| `SMTP_CA_FILE` | `/mail-ca/ca.pem` | Veraltet – besser unter Einstellungen → *Zertifikat der Firma* hochladen |
 
 Port 465 wird automatisch mit direkter TLS-Verbindung genutzt, 587 mit STARTTLS. Das Zertifikat des Mailservers wird immer geprüft. `SMTP_STARTTLS=false` nur bei einem internen Relay ohne Anmeldung verwenden, sonst gehen Passwörter unverschlüsselt durchs Netz.
 
@@ -241,19 +279,19 @@ Atteste sind Gesundheitsdaten (Art. 9 DSGVO) und werden deshalb besonders gesch�
 - **Nicht** übernommen werden die einzelnen Kommen/Gehen-Zeiten der Vergangenheit (die Excel kennt keine Pausenzeitpunkte). Die Excel-Dateien deshalb als Nachweis aufbewahren.
 - „f“ an Tagen, die kein gesetzlicher Feiertag sind (z. B. 24.12./31.12.), wird als Hinweis angezeigt. Diese Tage unter **Auswertung → Freie Tage** als halbe (oder ganze) freie Tage eintragen.
 
-### Noch offene Entscheidungen (als Einstellung vorhanden)
+### Noch offene Entscheidungen (unter Einstellungen → Regeln umschaltbar)
 
 | Thema | Stand |
 |---|---|
-| Überstunden verfallen zum Jahresende? | **Noch offen.** Schalter `OVERTIME_EXPIRES_YEAR_END`, Standard: kein Verfall. Ein Verfall sollte im Arbeitsvertrag bzw. in einer Betriebsvereinbarung geregelt sein. |
-| Resturlaub verfällt zum 31.03.? | Vorläufig **ja** (`VACATION_CARRYOVER_UNTIL=03-31`). Achtung: Nach der Rechtsprechung (BAG 2019) verfällt Urlaub nur, wenn der Arbeitgeber rechtzeitig darauf hingewiesen hat. Das Programm zeigt den drohenden Verfall auf dem Dashboard an; den formalen Hinweis bitte zusätzlich schriftlich geben. |
-| Halbe Urlaubstage | Vorläufig **ja** (`ALLOW_HALF_DAYS=true`) |
+| Überstunden verfallen zum Jahresende? | **Noch offen.** Schalter „Plusstunden verfallen zum Jahreswechsel“, Standard: kein Verfall. Ein Verfall sollte im Arbeitsvertrag bzw. in einer Betriebsvereinbarung geregelt sein. |
+| Resturlaub verfällt zum 31.03.? | Vorläufig **ja** (Einstellung „Resturlaub verfällt nach dem“ = 31.03.; leer = verfällt nie). Achtung: Nach der Rechtsprechung (BAG 2019) verfällt Urlaub nur, wenn der Arbeitgeber rechtzeitig darauf hingewiesen hat. Das Programm zeigt den drohenden Verfall auf dem Dashboard an; den formalen Hinweis bitte zusätzlich schriftlich geben. |
+| Halbe Urlaubstage | Vorläufig **ja** (Schalter unter Regeln) |
 | 24.12. und 31.12. | Bei euch halbe Arbeitstage. Einmal je Jahr unter **Auswertung → Freie Tage** mit dem Knopf „24.12. und 31.12. als halbe Tage eintragen“ anlegen (fällt einer auf ein Wochenende, wird er übersprungen). |
-| Mailserver | Wird später von Hand eingetragen (siehe „E-Mail-Benachrichtigungen“) |
+| Mailserver | Im Browser unter Einstellungen → Mailserver (siehe „E-Mail-Benachrichtigungen“) |
 
 ## Active Directory
 
-Alles wird unter **Admin → Einstellungen** eingetragen; die `.env` muss dafür nicht angefasst werden.
+Alles wird im Browser unter **Einstellungen** eingetragen; auf dem Server muss dafür nichts angefasst werden. Der Einrichtungs-Assistent führt durch die Reihenfolge.
 
 ### 1. Einstellungen
 
@@ -261,12 +299,11 @@ Alles wird unter **Admin → Einstellungen** eingetragen; die `.env` muss dafür
 |---|---|---|
 | Domain-Controller | `dc01.firma.local` | Name, wie er im Zertifikat des DC steht |
 | Port / Verschlüsselung | `636` / LDAPS | alternativ 389 mit StartTLS. **Unverschlüsseltes LDAP ist absichtlich nicht möglich.** |
-| CA-Zertifikat | `/ca/firma-ca.pem` | Stammzertifikat der eigenen CA (Base64/PEM) auf dem Server unter `ca/firma-ca.pem` ablegen. Leer = System-Zertifikate. |
 | Domäne | `firma.local` | wird an den Windows-Benutzernamen angehängt (`benutzer@firma.local`) |
 | Suchbasis | leer | leer = aus der Domäne (`DC=firma,DC=local`) |
 | AD-Gruppe | `Zeiterfassung` | Name oder DN. Alle Mitglieder (auch über verschachtelte Gruppen) werden gelesen. |
 
-Die Firewall muss vom Server zum DC **TCP 636** (bzw. 389 bei StartTLS) erlauben. Das Programm liest nur und schreibt nie ins AD.
+Danach **„AD-Verbindung testen“**. Stammt das Zertifikat des DC von eurer eigenen Zertifizierungsstelle, unter *Zertifikat der Firma* deren Stammzertifikat hochladen (`.cer`/`.crt`/`.pem`). Die Firewall muss vom Server zum DC **TCP 636** (bzw. 389 bei StartTLS) erlauben. Das Programm liest nur und schreibt nie ins AD.
 
 ### 2. Diese Felder müssen im AD gefüllt sein
 
@@ -309,4 +346,4 @@ So funktioniert es: Beim Login prüft der Server das Passwort mit einer verschl�
 
 Das gilt nur für Konten mit **AD-Anmeldename** (wird beim AD-Import gesetzt, im Mitarbeiterformular änderbar). Konten ohne AD-Anmeldename behalten ihr eigenes Passwort. **Lege mindestens einen Administrator ohne AD-Verknüpfung als Notfallzugang an** (z. B. den ersten Admin aus der Installation). Die Einstellungsseite warnt, wenn keiner da ist.
 
-Reihenfolge beim Umstieg: Einstellungen eintragen → Import → Anmeldung auf „Windows-Passwort“ stellen. Wer schon ein Einmal-Passwort hatte, meldet sich ab dann einfach mit dem Windows-Passwort an.
+Reihenfolge (zeigt auch der Assistent): Einstellungen eintragen → Verbindung testen → Import → Anmeldung auf „Windows-Passwort“ stellen. Wer schon ein Einmal-Passwort hatte, meldet sich ab dann einfach mit dem Windows-Passwort an.

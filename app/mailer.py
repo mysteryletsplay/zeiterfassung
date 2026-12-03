@@ -60,6 +60,8 @@ def _smtp_config():
 def deliver(cfg, mails: list[Mail]) -> None:
     """Verschickt Mails über den angegebenen SMTP-Server. Fehler werden weitergereicht."""
     ctx = ssl.create_default_context(cafile=cfg.ca_file or None)
+    if cfg.ca_pem:  # Zertifikat der eigenen Firma zusätzlich zu den üblichen vertrauen
+        ctx.load_verify_locations(cadata=cfg.ca_pem)
     if cfg.port == 465:
         smtp = smtplib.SMTP_SSL(cfg.host, cfg.port, context=ctx, timeout=20)
     else:

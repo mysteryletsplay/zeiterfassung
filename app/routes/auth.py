@@ -58,10 +58,13 @@ def _set_cookie(resp, token: str) -> None:
 
 @router.get("/login")
 def login_form(request: Request, db: Session = Depends(get_db)):
+    from app import setup
+    if setup.needs_setup(db):
+        return RedirectResponse("/einrichtung", status_code=303)
     sess = load_session(db, request.cookies.get(COOKIE_NAME))
     if sess is not None:
         return RedirectResponse("/login/2fa" if sess.mfa_pending else "/", status_code=303)
-    return render(request, "login.html")
+    return render(request, "login.html", db=db)
 
 
 @router.post("/login")
@@ -73,7 +76,7 @@ def login(
 ):
     ip = client_ip(request) or "?"
     if not login_limiter.allow(ip):
-        return render(request, "login.html", error="Zu viele Versuche. Bitte einige Minuten warten.",
+        return render(request, "login.html", db=db, error="Zu viele Versuche. Bitte einige Minuten warten.",
                       status_code=429)
 
     user = find_user_for_login(db, username)
@@ -87,7 +90,7 @@ def login(
         except ad.AdUnavailable:
             write_audit(db, "login_ad_unavailable", actor_id=None, entity_type="user", entity_id=user.id, ip=ip)
             db.commit()
-            return render(request, "login.html", username=username[:64], status_code=503,
+            return render(request, "login.html", db=db, username=username[:64], status_code=503,
                           error="Der Anmeldeserver (Domain-Controller) ist gerade nicht erreichbar. Bitte später "
                                 "erneut versuchen oder die IT informieren.")
     else:
@@ -104,7 +107,7 @@ def login(
                     entity_id=user.id if user else None, ip=ip,
                     details={"login": username.strip().lower()[:64], "locked": locked})
         db.commit()
-        return render(request, "login.html", error=GENERIC_FAIL, username=username[:64], status_code=401)
+        return render(request, "login.html", db=db, error=GENERIC_FAIL, username=username[:64], status_code=401)
 
     if via_ad:
         user.must_change_password = False  # Passwort wird in Windows verwaltet
@@ -153,7 +156,7 @@ async def logout(request: Request, db: Session = Depends(get_db)):
 
 @router.get("/login/2fa")
 def login_2fa(request: Request, ctx: Ctx = Depends(pending_mfa)):
-    return render(request, "login_2fa.html", None, csrf=ctx.csrf, pending_user=ctx.user)
+    return render(request, "login_2fa.html", None, db=ctx.db, csrf=ctx.csrf, pending_user=ctx.user)
 
 
 @router.post("/login/2fa/optionen")

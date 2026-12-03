@@ -130,7 +130,9 @@ def purge(db: Session, today: date) -> int:
     """Löscht Attest-Inhalte, deren Aufbewahrungsfrist abgelaufen ist. Gibt die Anzahl zurück."""
     from app.services import now_utc
 
-    cutoff = _months_back(today, settings.attest_retention_months)
+    from app import sysconfig
+    months = sysconfig.rule(db, "attest_retention_months", settings.attest_retention_months)
+    cutoff = _months_back(today, months)
     q = (select(AbsenceDocument).join(Absence, Absence.id == AbsenceDocument.absence_id)
          .where(AbsenceDocument.data.is_not(None), Absence.end_date < cutoff))
     n = 0
@@ -139,6 +141,6 @@ def purge(db: Session, today: date) -> int:
         doc.deleted_at = now_utc()
         write_audit(db, "attest_purge", actor_id=None, entity_type="absence_document", entity_id=doc.id,
                     ip=None, details={"absence_id": doc.absence_id,
-                                      "retention_months": settings.attest_retention_months})
+                                      "retention_months": months})
         n += 1
     return n

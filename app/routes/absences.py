@@ -9,7 +9,7 @@ from fastapi import APIRouter, BackgroundTasks, Depends, File, Form, Request, Up
 from fastapi.responses import RedirectResponse, Response
 from sqlalchemy import select
 
-from app import attest, corrections, mailer
+from app import attest, corrections, mailer, sysconfig
 from app.absences import (
     KIND_LABELS,
     REQUEST_KINDS,
@@ -97,7 +97,7 @@ def _page(request: Request, ctx: Ctx, target: User, year: int, *, error: str | N
         kind_labels=KIND_LABELS, status_labels=STATUS_LABELS,
         request_kinds=REQUEST_KINDS if target.id == ctx.user.id else (),
         record_kinds=recordable_kinds(ctx.user, target),
-        half_days=settings.allow_half_days, attest_enabled=attest.enabled(),
+        half_days=sysconfig.rule(db, "allow_half_days", settings.allow_half_days), attest_enabled=attest.enabled(),
         can_read_attest=attest.can_read(ctx.user),
         max_mb=settings.attest_max_bytes // (1024 * 1024),
         error=error, form=form or {}, today=local_today(),

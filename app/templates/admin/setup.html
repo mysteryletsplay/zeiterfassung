@@ -1,0 +1,42 @@
+{% extends "base.html" %}
+{% block title %}Einrichtung{% endblock %}
+{% block content %}
+<div class="card">
+  <div class="row spread">
+    <div><h1>Einrichtung</h1>
+      <p class="muted">{{ done }} von {{ total }} Pflichtschritten erledigt. Alles wird hier in der Oberfläche eingetragen.</p></div>
+    {% if finished %}
+    <form method="post" action="/admin/einrichtung/wieder-anzeigen" class="inline-form"><input type="hidden" name="csrf_token" value="{{ csrf }}">
+      <span class="badge status-approved">abgeschlossen</span> <button class="btn-link" type="submit">Hinweis wieder anzeigen</button></form>
+    {% endif %}
+  </div>
+  <div class="progress"><span class="progress-bar" data-width="{{ (100 * done // total) if total else 100 }}"></span></div>
+</div>
+<ol class="setup-steps">
+{% for s in steps %}
+  <li class="card setup-step {{ 'done' if s.done }}">
+    <div class="row spread">
+      <h2><span class="step-mark">{{ '✓' if s.done else loop.index }}</span> {{ s.title }}{% if s.optional %} <span class="badge">optional</span>{% endif %}</h2>
+      <a class="btn {{ '' if s.done else 'btn-primary' }}" href="{{ s.link }}">{{ s.link_label }}</a>
+    </div>
+    <p class="small">{{ s.text }}</p>
+    {% if s.warn %}<div class="alert alert-error small">{{ s.warn }}</div>{% endif %}
+  </li>
+{% endfor %}
+</ol>
+<div class="card">
+  <h2>Was nicht in der Oberfläche geht</h2>
+  <ul class="small">
+    <li><strong>Firewall:</strong> Vom Server zum Domain-Controller Port 636 (LDAPS) und zum Mailserver Port 587 bzw. 465 freigeben. Der Verbindungstest sagt, ob es klappt.</li>
+    <li><strong>Browser-Zertifikat:</strong> Hat install.sh eine eigene Zertifizierungsstelle eingerichtet, die Datei <code>caddy-root.crt</code> per Gruppenrichtlinie an alle PCs verteilen.</li>
+    <li><strong>Schlüssel sichern:</strong> <code>.env</code> und <code>backup.key</code> vom Server in den Passwort-Tresor kopieren. Ohne sie lassen sich Backups und Atteste nicht wiederherstellen.</li>
+  </ul>
+  {% if not finished %}
+  <form method="post" action="/admin/einrichtung/abschliessen" class="inline-form">
+    <input type="hidden" name="csrf_token" value="{{ csrf }}">
+    <button class="btn-primary" type="submit">Einrichtung abschließen</button>
+    <span class="small muted">Blendet den Hinweis auf der Startseite aus. Diese Seite bleibt unter Einstellungen erreichbar.</span>
+  </form>
+  {% endif %}
+</div>
+{% endblock %}

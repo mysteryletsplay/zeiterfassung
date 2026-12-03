@@ -4,7 +4,7 @@ from __future__ import annotations
 import json
 from datetime import date
 
-from fastapi import APIRouter, Depends, Form, Request
+from fastapi import APIRouter, Depends, File, Form, Request, UploadFile
 from fastapi.responses import RedirectResponse
 from sqlalchemy import func, select
 
@@ -13,7 +13,7 @@ from app.audit import write_audit
 from app.models import Department, User, WorkSchedule
 from app.routes.admin import EMAIL_RE, ROLE_LABELS, USERNAME_RE
 from app.security import generate_initial_password, hash_password
-from app.services import local_today
+from app.services import local_today, now_utc
 from app.web import Ctx, admin, admin_csrf, client_ip, render
 
 router = APIRouter(prefix="/admin")
@@ -32,12 +32,14 @@ def _settings_page(request: Request, ctx: Ctx, *, values=None, errors=None, info
     shown = {k: ("" if sysconfig.BY_KEY[k].kind == "secret" else v) for k, v in eff.items()}
     if values:
         shown.update(values)
+    shown = {k: sysconfig.display_value(sysconfig.BY_KEY[k], v) for k, v in shown.items()}
     local_admins = db.scalar(select(func.count()).select_from(User).where(
         User.role == "admin", User.is_active.is_(True), User.ad_upn.is_(None)))
     return render(request, "admin/settings.html", ctx, status_code=status_code, fields=sysconfig.FIELDS,
                   sections=sysconfig.SECTIONS, values=shown, source=sysconfig.source_of(db), secret_set=secret_set,
                   secrets_possible=sysconfig.secrets_possible(), errors=errors or [], info=info,
-                  ad_cfg=cfg, local_admins=local_admins,
+                  ad_cfg=cfg, local_admins=local_admins, ca=sysconfig.describe_ca(cfg.ca_pem),
+                  smtp_ok=sysconfig.marker(db, sysconfig.MARK_SMTP_OK), ad_ok=sysconfig.marker(db, sysconfig.MARK_AD_OK),
                   ad_users=db.scalar(select(func.count()).select_from(User).where(User.ad_upn.is_not(None))),
                   last_change=max((r.updated_at for r in rows.values()), default=None))
 
@@ -93,8 +95,56 @@ def settings_testmail(request: Request, ctx: Ctx = Depends(admin_csrf)):
         return _settings_page(request, ctx, errors=[f"Testmail fehlgeschlagen – {msg}"], status_code=400)
     write_audit(ctx.db, "settings_testmail", actor_id=ctx.user.id, entity_type="settings",
                 ip=client_ip(request), details={"ok": True})
+    sysconfig.set_marker(ctx.db, sysconfig.MARK_SMTP_OK, now_utc().isoformat(), ctx.user.id)
     ctx.db.commit()
     return _settings_page(request, ctx, info=f"Testmail an {ctx.user.email} verschickt.")
+
+
+@router.post("/einstellungen/ad-test")
+def settings_ad_test(request: Request, ctx: Ctx = Depends(admin_csrf)):
+    cfg = sysconfig.ad(ctx.db)
+    try:
+        msg = ad.check_connection(cfg)
+    except ad.AdError as e:
+        write_audit(ctx.db, "settings_ad_test", actor_id=ctx.user.id, entity_type="settings",
+                    ip=client_ip(request), details={"ok": False})
+        ctx.db.commit()
+        return _settings_page(request, ctx, errors=[f"AD-Verbindung fehlgeschlagen: {e}"], status_code=400)
+    write_audit(ctx.db, "settings_ad_test", actor_id=ctx.user.id, entity_type="settings",
+                ip=client_ip(request), details={"ok": True})
+    sysconfig.set_marker(ctx.db, sysconfig.MARK_AD_OK, now_utc().isoformat(), ctx.user.id)
+    ctx.db.commit()
+    return _settings_page(request, ctx, info=msg)
+
+
+@router.post("/einstellungen/zertifikat")
+async def settings_ca_upload(request: Request, file: UploadFile | None = File(None), pem: str = Form(""),
+                             ctx: Ctx = Depends(admin_csrf)):
+    data = b""
+    if file is not None and file.filename:
+        data = await file.read(64 * 1024 + 1)
+    elif pem.strip():
+        data = pem.strip().encode()[: 64 * 1024 + 1]
+    if not data:
+        return _settings_page(request, ctx, errors=["Bitte eine Zertifikatsdatei wählen oder den Text einfügen"],
+                              status_code=400)
+    try:
+        pem_text, info = sysconfig.parse_ca(data)
+    except sysconfig.SettingsError as e:
+        return _settings_page(request, ctx, errors=[str(e)], status_code=400)
+    sysconfig.save_ca(ctx.db, pem_text, user_id=ctx.user.id)
+    write_audit(ctx.db, "settings_ca_upload", actor_id=ctx.user.id, entity_type="settings", ip=client_ip(request),
+                details={"certificates": [{"subject": c["subject"], "until": c["until"].isoformat()} for c in info]})
+    ctx.db.commit()
+    return RedirectResponse("/admin/einstellungen?ok=saved#zertifikat", status_code=303)
+
+
+@router.post("/einstellungen/zertifikat/entfernen")
+def settings_ca_remove(request: Request, ctx: Ctx = Depends(admin_csrf)):
+    sysconfig.save_ca(ctx.db, None, user_id=ctx.user.id)
+    write_audit(ctx.db, "settings_ca_remove", actor_id=ctx.user.id, entity_type="settings", ip=client_ip(request))
+    ctx.db.commit()
+    return RedirectResponse("/admin/einstellungen?ok=saved#zertifikat", status_code=303)
 
 
 # ------------------------------------------------------------------ AD-Import (einmalig)
@@ -145,6 +195,8 @@ def ad_import_preview(request: Request, ad_login: str = Form(..., max_length=254
         error = str(e)
     write_audit(ctx.db, "ad_import_preview", actor_id=ctx.user.id, entity_type="settings", ip=client_ip(request),
                 details={"ad_login": ad_login.strip()[:64], "ok": error is None, "count": len(people)})
+    if error is None:
+        sysconfig.set_marker(ctx.db, sysconfig.MARK_AD_OK, now_utc().isoformat(), ctx.user.id)
     ctx.db.commit()
     if error:
         return render(request, "admin/ad_import.html", ctx, status_code=400, cfg=cfg, required=ad.REQUIRED,

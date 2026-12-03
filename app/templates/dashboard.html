@@ -1,6 +1,13 @@
 {% extends "base.html" %}
 {% block title %}Stempeln{% endblock %}
 {% block content %}
+{% if setup_progress %}
+<div class="card setup-banner">
+  <div><strong>Einrichtung noch nicht abgeschlossen</strong> – {{ setup_progress[0] }} von {{ setup_progress[1] }} Schritten erledigt.
+    <span class="small muted">Mailserver, Active Directory, Mitarbeiter … alles im Assistenten.</span></div>
+  <a class="btn btn-primary" href="/admin/einrichtung">Weiter einrichten</a>
+</div>
+{% endif %}
 <div id="dashboard" class="grid grid-2">
   <section class="card">
     <div class="row spread">

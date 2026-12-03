@@ -28,6 +28,7 @@ from webauthn.helpers.structs import (
     UserVerificationRequirement,
 )
 
+from app import sysconfig
 from app.config import settings
 from app.models import AuthSession, User, WebAuthnCredential
 from app.security import utcnow
@@ -106,7 +107,7 @@ def registration_options(db: Session, request: Request, sess: AuthSession, user:
         raise MfaError("Es ist bereits ein Sicherheitsschlüssel registriert")
     opts = generate_registration_options(
         rp_id=rp_id(request),
-        rp_name=settings.company_name,
+        rp_name=sysconfig.company_name(db),
         user_id=user.id.to_bytes(8, "big"),
         user_name=user.username,
         user_display_name=user.full_name,

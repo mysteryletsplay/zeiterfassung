@@ -181,3 +181,13 @@ table.calendar td.cal-name { overflow: hidden; text-overflow: ellipsis; }
 label.check-inline { display: inline-flex; align-items: center; gap: .4rem; color: var(--text); font-size: .9rem; margin: 0; }
 .ad-table select { min-width: 9.5rem; }
 .ad-table input[type=date] { min-width: 9rem; }
+.login-card.wide { max-width: 680px; }
+.progress { height: 8px; background: #e7ebef; border-radius: 99px; overflow: hidden; margin-top: .5rem; }
+.progress-bar { display: block; height: 100%; width: 0; background: var(--primary); }
+.setup-steps { list-style: none; padding: 0; margin: 0; }
+.setup-step h2 { display: flex; align-items: center; gap: .6rem; font-size: 1.05rem; margin: 0; }
+.setup-step p { margin: .5rem 0 0; }
+.step-mark { display: inline-flex; align-items: center; justify-content: center; width: 1.8rem; height: 1.8rem; border-radius: 50%; background: #e7ebef; font-size: .9rem; flex: none; }
+.setup-step.done .step-mark { background: var(--primary); color: #fff; }
+.setup-step.done h2, .setup-step.done p { color: var(--muted, #6b7785); }
+.setup-banner { display: flex; justify-content: space-between; align-items: center; gap: 1rem; flex-wrap: wrap; }

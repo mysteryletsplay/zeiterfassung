@@ -43,6 +43,14 @@ def _get_user(ctx: Ctx, user_id: int) -> User:
     return target
 
 
+def _setup_progress(db, me):
+    """Für Administratoren: Fortschritt der Einrichtung, solange sie nicht abgeschlossen ist."""
+    from app import setup, sysconfig
+    if not me.is_admin or sysconfig.marker(db, sysconfig.MARK_SETUP_DONE):
+        return None
+    return setup.progress(db, me)
+
+
 @router.get("/")
 def dashboard(request: Request, ctx: Ctx = Depends(current)):
     db, me = ctx.db, ctx.user
@@ -71,6 +79,7 @@ def dashboard(request: Request, ctx: Ctx = Depends(current)):
         week_net=sum(r.net_minutes for r in week),
         week_target=sum(r.target_minutes for r in week),
         team=team,
+        setup_progress=_setup_progress(db, me),
         error=request.query_params.get("err") == "1",
         vacation=vacation_account(db, me, today.year, today=today),
         absence_labels=ABSENCE_LABELS,

@@ -12,7 +12,7 @@ from fastapi.staticfiles import StaticFiles
 from starlette.middleware.base import BaseHTTPMiddleware
 
 from app.config import settings
-from app.routes import absences, admin, auth, export, importer, reports, security_keys, system, time_views
+from app.routes import absences, admin, auth, export, importer, reports, security_keys, setup, system, time_views
 from app.web import (
     BASE_DIR,
     CsrfFailed,
@@ -88,8 +88,24 @@ def housekeeping() -> None:
         log.exception("Aufräumen fehlgeschlagen")
 
 
+def first_run_code() -> None:
+    """Noch kein Benutzer? Dann Einrichtungscode erzeugen und ins Log schreiben (install.sh zeigt ihn an)."""
+    from app import setup
+    from app.db import SessionLocal
+
+    try:
+        with SessionLocal() as db:
+            code = setup.ensure_code_on_startup(db)
+        if code:
+            log.warning("ERSTEINRICHTUNG: Im Browser /einrichtung öffnen, Einrichtungscode: %s", code)
+    except Exception:
+        log.exception("Einrichtungscode konnte nicht erzeugt werden")
+
+
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
+    await asyncio.to_thread(first_run_code)
+
     async def loop():
         while True:
             await asyncio.to_thread(housekeeping)
@@ -142,6 +158,7 @@ def create_app() -> FastAPI:
     app.include_router(time_views.router)
     app.include_router(admin.router)
     app.include_router(system.router)
+    app.include_router(setup.router)
     app.include_router(export.router)
     app.include_router(security_keys.router)
     app.include_router(absences.router)

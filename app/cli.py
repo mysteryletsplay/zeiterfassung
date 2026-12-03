@@ -80,6 +80,29 @@ def purge_attests(_args) -> int:
     return 0
 
 
+def setup_code(_args) -> int:
+    from app import setup
+    with SessionLocal() as db:
+        if not setup.needs_setup(db):
+            print("Die Ersteinrichtung ist abgeschlossen (es gibt schon Benutzer).", file=sys.stderr)
+            return 1
+        code = setup.new_code(db)
+        db.commit()
+    print(code)
+    return 0
+
+
+def backup_ok(_args) -> int:
+    """Vom Backup-Skript aufgerufen: Zeitpunkt des letzten erfolgreichen Backups vermerken."""
+    from datetime import datetime, timezone
+
+    from app import sysconfig
+    with SessionLocal() as db:
+        sysconfig.set_marker(db, sysconfig.MARK_BACKUP, datetime.now(timezone.utc).isoformat())
+        db.commit()
+    return 0
+
+
 def main(argv=None) -> int:
     p = argparse.ArgumentParser(prog="python -m app.cli")
     sub = p.add_subparsers(dest="cmd", required=True)
@@ -97,6 +120,10 @@ def main(argv=None) -> int:
     c.set_defaults(func=check_audit)
     pa = sub.add_parser("purge-attests", help="Atteste nach Ablauf der Frist löschen (läuft auch automatisch)")
     pa.set_defaults(func=purge_attests)
+    sc = sub.add_parser("setup-code", help="Neuen Einrichtungscode für /einrichtung erzeugen (nur ohne Benutzer)")
+    sc.set_defaults(func=setup_code)
+    bo = sub.add_parser("backup-ok", help="Erfolgreiches Backup vermerken (ruft scripts/backup.sh auf)")
+    bo.set_defaults(func=backup_ok)
     args = p.parse_args(argv)
     return args.func(args)
 

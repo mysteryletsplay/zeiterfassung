@@ -20,10 +20,12 @@ def login(name, password=PASSWORD):
 
 
 def settings_form(b, **over):
-    data = {"ad_server": "dc01.firma.local", "ad_port": "636", "ad_security": "ldaps", "ad_ca_file": "",
+    data = {"company_name": "Testfirma GmbH", "auto_break_deduction": "on", "allow_half_days": "on",
+            "vacation_carryover_until": "31.03.", "attest_retention_months": "12",
+            "ad_server": "dc01.firma.local", "ad_port": "636", "ad_security": "ldaps",
             "ad_domain": "firma.local", "ad_base_dn": "", "ad_group": "Zeiterfassung", "login_mode": "local",
             "smtp_host": "", "smtp_port": "587", "smtp_starttls": "on", "smtp_user": "", "smtp_password": "",
-            "smtp_from": "", "smtp_ca_file": ""}
+            "smtp_from": ""}
     data.update(over)
     return b.post("/admin/einstellungen", data, csrf_from="/admin/einstellungen")
 
@@ -69,9 +71,10 @@ def test_settings_only_admin_and_secret_encrypted(make, db):
 def test_settings_validation(make, db):
     make("chef", role="admin")
     b = login("chef")
-    r = settings_form(b, ad_server="ldap://dc01", ad_port="99999", ad_domain="firma", ad_ca_file="/gibt/es/nicht.pem")
+    r = settings_form(b, ad_server="ldap://dc01", ad_port="99999", ad_domain="firma", vacation_carryover_until="31.02.",
+                      attest_retention_months="0")
     assert r.status_code == 400
-    for msg in ("ohne ldap://", "65535", "firma.local", "gibt es im Container nicht"):
+    for msg in ("ohne ldap://", "65535", "firma.local", "TT.MM.", "zwischen 1 und 120"):
         assert msg in r.text
     r = settings_form(b, ad_server="", login_mode="ad")
     assert r.status_code == 400 and "Windows-Anmeldung geht erst" in r.text
@@ -109,7 +112,7 @@ def test_testmail_shows_server_error(make, db, monkeypatch):
 # ------------------------------------------------------------------ AD-Modul
 
 def cfg(**kw):
-    base = dict(server="dc01.firma.local", port=636, security="ldaps", ca_file="", domain="firma.local",
+    base = dict(server="dc01.firma.local", port=636, security="ldaps", domain="firma.local",
                 base_dn=BASE, group="Zeiterfassung", login_mode="local")
     base.update(kw)
     return sysconfig.AdConfig(**base)
