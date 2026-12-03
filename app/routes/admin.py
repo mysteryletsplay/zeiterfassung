@@ -100,9 +100,11 @@ def _form_context(ctx: Ctx, **kw):
 @router.get("/mitarbeiter")
 def users_list(request: Request, ctx: Ctx = Depends(admin)):
     today = local_today()
+    with_key = set(ctx.db.scalars(select(WebAuthnCredential.user_id).distinct()))
     rows = []
     for u in _all_users(ctx.db):
-        rows.append({"user": u, "balance": balance(ctx.db, u, today).minutes if u.is_active else None})
+        rows.append({"user": u, "balance": balance(ctx.db, u, today).minutes if u.is_active else None,
+                     "has_key": u.id in with_key})
     return render(request, "admin/users.html", ctx, rows=rows, roles=ROLE_LABELS, now=local_today())
 
 
@@ -310,17 +312,24 @@ def password_reset(request: Request, user_id: int, ctx: Ctx = Depends(admin_csrf
 
 @router.post("/mitarbeiter/{user_id}/fido-reset")
 def fido_reset(request: Request, user_id: int, ctx: Ctx = Depends(admin_csrf)):
-    """Schlüssel verloren: alle Schlüssel entfernen, Sitzungen beenden. Bei Pflicht-Rollen
-    muss beim nächsten Login sofort ein neuer Schlüssel registriert werden."""
+    """Schlüssel verloren/defekt: Schlüssel sperren und Einmal-Passwort vergeben.
+
+    Das neue Passwort verhindert, dass jemand mit einem erbeuteten alten Passwort
+    in der Zwischenzeit einen eigenen Schlüssel registriert."""
     u = _load_target(ctx, user_id)
     if u.id == ctx.user.id:
-        raise Forbidden()  # eigene Schlüssel nur über /sicherheit bzw. CLI
+        raise Forbidden()  # eigener Schlüssel: anderer Admin oder CLI
     n = ctx.db.execute(delete(WebAuthnCredential).where(WebAuthnCredential.user_id == u.id)).rowcount
+    initial = generate_initial_password()
+    u.password_hash = hash_password(initial)
+    u.must_change_password = True
+    u.failed_logins, u.locked_until = 0, None
     destroy_all_sessions(ctx.db, u.id)
     write_audit(ctx.db, "webauthn_reset", actor_id=ctx.user.id, entity_type="user", entity_id=u.id,
-                ip=client_ip(request), details={"removed": n})
+                ip=client_ip(request), details={"removed": n, "password_reset": True})
     ctx.db.commit()
-    return RedirectResponse(f"/admin/mitarbeiter/{u.id}?ok=keys_reset", status_code=303)
+    return render(request, "admin/password_shown.html", ctx, target=u, password=initial, created=False,
+                  key_reset=True)
 
 
 @router.post("/mitarbeiter/{user_id}/entsperren")

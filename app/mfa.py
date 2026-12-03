@@ -33,6 +33,8 @@ from app.models import AuthSession, User, WebAuthnCredential
 from app.security import utcnow
 
 CHALLENGE_TTL = timedelta(minutes=5)
+# Firmenregel: genau ein Sicherheitsschlüssel pro Person
+MAX_KEYS_PER_USER = 1
 
 
 class MfaError(Exception):
@@ -95,7 +97,13 @@ def _take_challenge(sess: AuthSession) -> bytes:
 
 # ------------------------------------------------------------------ Registrierung
 
+def can_add_key(db: Session, user_id: int) -> bool:
+    return len(credentials_of(db, user_id)) < MAX_KEYS_PER_USER
+
+
 def registration_options(db: Session, request: Request, sess: AuthSession, user: User) -> str:
+    if not can_add_key(db, user.id):
+        raise MfaError("Es ist bereits ein Sicherheitsschlüssel registriert")
     opts = generate_registration_options(
         rp_id=rp_id(request),
         rp_name=settings.company_name,
@@ -117,6 +125,8 @@ def register(db: Session, request: Request, sess: AuthSession, user: User, crede
              ) -> WebAuthnCredential:
     name = (name or "").strip()[:64] or "Sicherheitsschlüssel"
     challenge = _take_challenge(sess)
+    if not can_add_key(db, user.id):
+        raise MfaError("Es ist bereits ein Sicherheitsschlüssel registriert")
     try:
         v = verify_registration_response(
             credential=credential,

@@ -15,7 +15,7 @@ Webbasierte Zeiterfassung für den Betrieb auf dem eigenen Server. Mitarbeiter s
 | Verwaltung | Mitarbeiter anlegen/bearbeiten, Einmal-Passwort, Konto entsperren, Arbeitszeitmodelle. |
 | Export | Monatsnachweis je Mitarbeiter als Excel und CSV, Monatsübersicht aller Mitarbeiter als Excel. |
 | Protokoll | Jede Aktion (Login, Stempel, Korrektur, Export, Änderung) im manipulationssicheren Protokoll. |
-| Zwei-Faktor | FIDO2-Sicherheitsschlüssel (YubiKey) – Pflicht für Admins und Vorgesetzte, freiwillig für alle anderen. |
+| Zwei-Faktor | FIDO2-Sicherheitsschlüssel (YubiKey) – **Pflicht für alle**, genau ein Schlüssel pro Person. |
 
 ## Sicherheit
 
@@ -33,11 +33,19 @@ Webbasierte Zeiterfassung für den Betrieb auf dem eigenen Server. Mitarbeiter s
 **Sicherheitsschlüssel (FIDO2/WebAuthn, z. B. YubiKey)**
 - Nach dem Passwort muss der Schlüssel angetippt werden. Ein gestohlenes Passwort allein reicht dann nicht.
 - Phishing-sicher: Der Schlüssel antwortet nur der echten Adresse (`SITE_HOST`), nicht einer nachgebauten Seite.
-- Pflicht für die Rollen in `REQUIRE_2FA_ROLES` (Standard: Admins und Vorgesetzte). Wer betroffen ist, wird nach dem Login zur Einrichtung geleitet.
-- Mehrere Schlüssel pro Person möglich. **Empfehlung: zwei Schlüssel pro Person** (einer als Ersatz, sicher verwahrt).
+- **Pflicht für alle Mitarbeiter** (`REQUIRE_2FA_ROLES=admin,manager,employee`). Ohne Schlüssel ist nach dem Login nur die Einrichtungsseite erreichbar.
+- **Genau ein Schlüssel pro Person.** Ein zweiter wird abgelehnt. Mitarbeiter können ihren Schlüssel nicht selbst entfernen.
 - Erkennung geklonter Schlüssel über den Signaturzähler. Fehlversuche zählen zur Kontosperre.
-- Schlüssel verloren: Admin → Mitarbeiter → „Sicherheitsschlüssel zurücksetzen“. Hat der Admin selbst alle Schlüssel verloren:
-  `docker compose exec app python -m app.cli reset-2fa --username <name>`
+- In der Mitarbeiterliste sieht die Verwaltung, wer noch „kein Schlüssel“ eingerichtet hat.
+
+**Schlüssel verloren oder defekt**
+
+1. Admin → Mitarbeiter → „Sicherheitsschlüssel zurücksetzen“. Der alte Schlüssel wird gesperrt, alle Sitzungen enden, und es entsteht ein **neues Einmal-Passwort**.
+2. Das Einmal-Passwort persönlich übergeben. Der Mitarbeiter meldet sich an, setzt ein eigenes Passwort und registriert den neuen Schlüssel.
+3. Warum ein neues Passwort? Sonst könnte jemand, der das alte Passwort kennt, in der Zwischenzeit seinen eigenen Schlüssel registrieren.
+
+Ein Admin kann seinen eigenen Schlüssel nicht selbst zurücksetzen. Das übernimmt ein zweiter Admin. **Empfehlung: mindestens zwei Admin-Konten.** Im Notfall (einziger Admin, Schlüssel weg) direkt auf dem Server:
+`docker compose exec app python -m app.cli reset-2fa --username <name>`
 - YubiKey 5 NFC funktioniert auch am Handy (an die Rückseite halten). Voraussetzung ist immer HTTPS mit dem richtigen Servernamen, nicht über die IP-Adresse.
 
 **Angriffe über den Browser**
@@ -96,7 +104,9 @@ Voraussetzung ist ein Linux-Server, z. B. eine VM mit Ubuntu 24.04 LTS, 2 CPU, 4
    docker compose cp caddy:/data/caddy/pki/authorities/local/root.crt ./caddy-root.crt
    ```
 
-6. **Mitarbeiter anlegen:** Admin → Mitarbeiter → „Neuer Mitarbeiter“. Startwerte aus der bisherigen Excel eintragen: Saldo zum Stichtag und Resturlaub. Vorgesetzte zuordnen, mehrere sind möglich.
+6. **YubiKeys:** Jeder Mitarbeiter bekommt einen eigenen YubiKey und registriert ihn beim ersten Login, direkt nach dem Passwortwechsel. Der erste Admin macht das genauso.
+
+7. **Mitarbeiter anlegen:** Admin → Mitarbeiter → „Neuer Mitarbeiter“. Startwerte aus der bisherigen Excel eintragen: Saldo zum Stichtag und Resturlaub. Vorgesetzte zuordnen, mehrere sind möglich.
 
 ## E-Mail-Benachrichtigungen (später eintragen)
 
@@ -141,7 +151,7 @@ pip install -r requirements-dev.txt
 alembic upgrade head
 python -m scripts.demo_data              # Demo-Daten (nur Testsystem!)
 COOKIE_SECURE=false uvicorn app.main:app --reload
-pytest                                   # 59 Tests: Rechenkern, Sicherheit, FIDO2, Rechte, Export
+pytest                                   # 60 Tests: Rechenkern, Sicherheit, FIDO2, Rechte, Export
 ```
 
 ## Fahrplan
@@ -149,7 +159,8 @@ pytest                                   # 59 Tests: Rechenkern, Sicherheit, FID
 - **Phase 2 – Abwesenheiten:**
   - Arten aus der bisherigen Excel: Gleitzeit (g), Krank (k), Urlaub (u), Feiertag (f, automatisch), Elternzeit (e), Schule (s)
   - Urlaub per Antrag. Genehmigen darf **jeder** eingetragene Vorgesetzte. E-Mail an die Vorgesetzten und die Rückmeldung an den Mitarbeiter laufen über das System.
-  - Krankmeldung braucht **keine Genehmigung**, die Vorgesetzten werden nur informiert. Optional kann ein **Attest bzw. eine AU-Bescheinigung hochgeladen** werden (siehe unten).
+  - Krankmeldung braucht **keine Genehmigung**, die Vorgesetzten werden nur informiert (Zeitraum, **ohne** Attest). Optional kann ein **Attest bzw. eine AU-Bescheinigung hochgeladen** werden (siehe unten).
+  - Neue Rolle **Personal** (Personalabteilung). Sie sieht Atteste und Abwesenheiten aller Mitarbeiter.
   - Urlaubskonto mit Resturlaub
   - Team-Kalender
 - **Phase 3:** Korrekturanträge durch Mitarbeiter, Excel-Import der bisherigen Zeitsaldo-Dateien, weitere Auswertungen.
@@ -160,8 +171,18 @@ pytest                                   # 59 Tests: Rechenkern, Sicherheit, FID
 
 Atteste sind Gesundheitsdaten (Art. 9 DSGVO) und werden deshalb besonders geschützt:
 - Nur PDF/JPG/PNG und begrenzte Größe. Dateien werden verschlüsselt gespeichert, nicht im Klartext auf der Platte.
-- Einsehen darf nur, wer es muss (Vorgesetzte bzw. Personalverwaltung, wird festgelegt). Jeder Abruf wird protokolliert.
-- Automatische Löschung nach einer festen Frist, die noch festzulegen ist.
+- **Einsehen darf nur die Rolle „Personal“.** Vorgesetzte und Admins (IT) sehen das Dokument nicht, nur den Krankheitszeitraum. Jeder Abruf wird protokolliert.
+- **Automatische Löschung** des Dokuments nach Ablauf der Aufbewahrungsfrist (`ATTEST_RETENTION_MONTHS`). Der Krankheitszeitraum selbst bleibt als Teil der Zeiterfassung erhalten.
+
+**Aufbewahrungsfrist – was das Gesetz sagt:** Für Atteste/AU-Bescheinigungen gibt es **keine eigene gesetzliche Aufbewahrungsfrist**. Nach DSGVO (Art. 5 und 17) gilt: aufbewahren, solange es für den Zweck nötig ist, danach löschen. Maßgebliche Zwecke:
+
+| Zweck | Zeitraum |
+|---|---|
+| Prüfung der Entgeltfortzahlung, Fortsetzungserkrankungen (EFZG § 3: 6 Wochen, 6- bzw. 12-Monats-Fristen) | 12 Monate |
+| Erstattung über die U1-Umlage (nur Betriebe bis 30 Mitarbeiter), Verjährung nach § 6 AAG | 4 Jahre nach Ende des Kalenderjahres |
+| Abwehr von Lohnansprüchen (regelmäßige Verjährung § 195 BGB) | 3 Jahre nach Ende des Kalenderjahres |
+
+**Voreinstellung:** Löschung **12 Monate** nach Ende der Krankheit. Nehmt ihr am U1-Verfahren teil, ist eine längere Frist sinnvoll. Die endgültige Frist bitte mit eurem Datenschutzbeauftragten bzw. Steuerberater festlegen und in der `.env` eintragen. Sie steht auch im Verarbeitungsverzeichnis.
 - Hinweis: Bei gesetzlich Versicherten ruft der Arbeitgeber die AU seit 2023 elektronisch bei der Krankenkasse ab (eAU). Der Upload ist vor allem für Privatversicherte, Kind-krank-Bescheinigungen oder ärztliche Atteste gedacht.
 
 ### Noch offene Entscheidungen (als Einstellung vorgesehen)
@@ -175,7 +196,7 @@ Atteste sind Gesundheitsdaten (Art. 9 DSGVO) und werden deshalb besonders gesch�
 
 ## Active Directory (zum Schluss)
 
-Geplant ist die Anmeldung mit dem Windows-Passwort über LDAPS gegen das AD, ergänzt um den YubiKey als zweiten Faktor. Vorbereitet ist bereits:
+Geplant ist die Anmeldung mit dem Windows-Passwort über LDAPS gegen das AD, weiterhin mit dem YubiKey als zweitem Faktor. Vorbereitet ist bereits:
 - Der Benutzername in der Zeiterfassung entspricht dem AD-Anmeldenamen (`sAMAccountName`).
 - Lokale Konten bleiben als Notzugang für Admins erhalten.
 

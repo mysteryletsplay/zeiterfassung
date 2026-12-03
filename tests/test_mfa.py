@@ -41,7 +41,7 @@ def login_with_key(browser: Browser, username: str, key: SoftKey, **sign_kw):
 
 @pytest.fixture
 def require_2fa(monkeypatch):
-    monkeypatch.setattr(app.mfa, "settings", dataclasses.replace(settings, require_2fa_roles=("admin", "manager")))
+    monkeypatch.setattr(app.mfa, "settings", dataclasses.replace(settings, require_2fa_roles=("admin", "manager", "employee")))
 
 
 def test_register_and_login_with_key(browser, make, db):
@@ -155,59 +155,71 @@ def test_challenge_single_use(browser, make):
     assert jpost(browser, "/sicherheit/fido/registrieren", csrf, {"credential": resp}).status_code == 400
 
 
-def test_required_role_must_register(browser, make, require_2fa):
-    make("chef", role="manager")
-    browser.login("chef")
-    assert browser.get("/").headers["location"] == "/sicherheit"
-    assert browser.get("/sicherheit").status_code == 200
-    key = SoftKey()
-    assert register_key(browser, key).status_code == 200
-    assert browser.get("/").status_code == 200
+def test_every_role_must_register(make, require_2fa):
+    for name, role in (("chef", "manager"), ("mia", "employee"), ("root", "admin")):
+        make(name, role=role)
+        b = Browser()
+        b.login(name)
+        assert b.get("/").headers["location"] == "/sicherheit", role
+        assert b.get("/monat").headers["location"] == "/sicherheit", role
+        assert register_key(b, SoftKey()).status_code == 200
+        assert b.get("/").status_code == 200
 
 
-def test_cannot_remove_last_required_key(browser, make, db, require_2fa):
-    make("chefin", role="manager")
-    browser.login("chefin")
-    register_key(browser, SoftKey())
-    k = db.scalar(select(WebAuthnCredential))
-    r = browser.post(f"/sicherheit/fido/{k.id}/entfernen", {"password": PASSWORD}, csrf_from="/sicherheit")
-    assert r.status_code == 400
-    register_key(browser, SoftKey(), "Ersatz")
-    r = browser.post(f"/sicherheit/fido/{k.id}/entfernen", {"password": "falsch"}, csrf_from="/sicherheit")
-    assert r.headers["location"] == "/sicherheit?err=1"
-    r = browser.post(f"/sicherheit/fido/{k.id}/entfernen", {"password": PASSWORD}, csrf_from="/sicherheit")
-    assert r.headers["location"] == "/sicherheit?ok=key_removed"
+def test_only_one_key_per_person(browser, make, db):
+    make("nora")
+    browser.login("nora")
+    assert register_key(browser, SoftKey()).status_code == 200
+    csrf = _csrf_from(browser, "/sicherheit")
+    r = jpost(browser, "/sicherheit/fido/optionen", csrf)
+    assert r.status_code == 400 and "bereits" in r.json()["error"]
+    assert "Schlüssel registrieren" not in browser.get("/sicherheit").text
     assert len(db.scalars(select(WebAuthnCredential)).all()) == 1
 
 
-def test_cannot_remove_foreign_key(browser, make, db):
-    make("hugo")
-    make("ines")
-    b1 = Browser()
-    b1.login("ines")
-    register_key(b1, SoftKey())
+def test_user_cannot_remove_own_key(browser, make, db):
+    make("otto")
+    browser.login("otto")
+    register_key(browser, SoftKey())
     k = db.scalar(select(WebAuthnCredential))
-    browser.login("hugo")
     r = browser.post(f"/sicherheit/fido/{k.id}/entfernen", {"password": PASSWORD}, csrf_from="/sicherheit")
-    assert r.headers["location"] == "/sicherheit?err=1"
+    assert r.status_code in (404, 405)
     assert db.scalar(select(WebAuthnCredential)) is not None
 
 
-def test_admin_resets_lost_key(browser, make, db):
+def test_admin_resets_lost_key_with_new_password(browser, make, db, require_2fa):
     make("admin", role="admin")
     emp = make("jana")
-    key = SoftKey()
     b = Browser()
     b.login("jana")
-    register_key(b, key)
-    browser.login("admin")
+    register_key(b, SoftKey())
+    a = Browser()
+    a.login("admin")
+    register_key(a, SoftKey())
     page = f"/admin/mitarbeiter/{emp.id}"
-    assert "YubiKey 1" in browser.get(page).text
-    r = browser.post(f"{page}/fido-reset", csrf_from=page)
-    assert r.headers["location"].endswith("ok=keys_reset")
-    assert db.scalar(select(WebAuthnCredential)) is None
-    assert b.get("/").status_code == 303  # Sitzungen beendet
-    assert Browser().login("jana").headers["location"] == "/"
+    assert "YubiKey 1" in a.get(page).text
+    r = a.post(f"{page}/fido-reset", csrf_from=page)
+    assert r.status_code == 200 and "Sicherheitsschlüssel zurückgesetzt" in r.text
+    new_pw = re.search(r'class="secret">([^<]+)<', r.text).group(1)
+    assert db.scalar(select(WebAuthnCredential).where(WebAuthnCredential.user_id == emp.id)) is None
+    assert b.get("/").status_code == 303  # alte Sitzung beendet
+    # altes Passwort reicht NICHT mehr, um einen neuen Schlüssel unterzuschieben
+    assert Browser().login("jana").status_code == 401
+    n = Browser()
+    assert n.login("jana", new_pw).headers["location"] == "/passwort"
+    pw = "Komplett-Neues-Passwort-7"
+    n.post("/passwort", {"current_password": new_pw, "new_password": pw, "new_password2": pw},
+           csrf_from="/passwort")
+    assert n.get("/").headers["location"] == "/sicherheit"
+    assert register_key(n, SoftKey()).status_code == 200
+
+
+def test_admin_cannot_reset_own_key(browser, make):
+    a = make("admin", role="admin")
+    browser.login("admin")
+    register_key(browser, SoftKey())
+    page = f"/admin/mitarbeiter/{a.id}"
+    assert browser.post(f"{page}/fido-reset", csrf_from=page).status_code == 403
 
 
 def test_logout_from_pending_session(browser, make):

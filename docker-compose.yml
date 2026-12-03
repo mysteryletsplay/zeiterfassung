@@ -41,7 +41,7 @@ services:
       DEFAULT_STATE: BW
       AUTO_BREAK_DEDUCTION: ${AUTO_BREAK_DEDUCTION:-true}
       SESSION_IDLE_MINUTES: ${SESSION_IDLE_MINUTES:-60}
-      REQUIRE_2FA_ROLES: ${REQUIRE_2FA_ROLES-admin,manager}
+      REQUIRE_2FA_ROLES: ${REQUIRE_2FA_ROLES-admin,manager,employee}
       WEBAUTHN_RP_ID: ${SITE_HOST}
       # E-Mail (ab Phase 2) – Werte in .env eintragen
       SMTP_HOST: ${SMTP_HOST:-}

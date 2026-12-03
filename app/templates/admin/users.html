@@ -20,6 +20,7 @@
         <td>{% if not u.is_active %}<span class="badge badge-off">inaktiv</span>
             {% elif u.locked_until %}<span class="badge badge-warn">gesperrt?</span>
             {% elif u.must_change_password %}<span class="badge">Erst-Login offen</span>
+            {% elif not row.has_key %}<span class="badge badge-warn">kein Schlüssel</span>
             {% else %}<span class="badge badge-working">aktiv</span>{% endif %}</td>
         <td class="nowrap"><a href="/mitarbeiter/{{ u.id }}/monat">Zeiten</a></td>
       </tr>

@@ -62,7 +62,7 @@ def load_settings() -> Settings:
         company_name=os.environ.get("COMPANY_NAME", "Zeiterfassung"),
         webauthn_rp_id=os.environ.get("WEBAUTHN_RP_ID", ""),
         require_2fa_roles=tuple(
-            r.strip() for r in os.environ.get("REQUIRE_2FA_ROLES", "admin,manager").split(",") if r.strip()
+            r.strip() for r in os.environ.get("REQUIRE_2FA_ROLES", "admin,manager,employee").split(",") if r.strip()
         ),
     )
 

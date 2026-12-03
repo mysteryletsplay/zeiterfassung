@@ -175,6 +175,4 @@ FLASH_MESSAGES = {
     "void": "Stempel storniert.",
     "unlocked": "Konto entsperrt.",
     "key_added": "Sicherheitsschlüssel registriert.",
-    "key_removed": "Sicherheitsschlüssel entfernt.",
-    "keys_reset": "Alle Sicherheitsschlüssel des Mitarbeiters wurden entfernt.",
 }
