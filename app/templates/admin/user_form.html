@@ -104,11 +104,18 @@
 
 <div class="card">
   <h2>Zugang</h2>
+  <p class="small muted">Sicherheitsschlüssel: {% if keys %}{{ keys | map(attribute='name') | join(', ') }}{% else %}keiner registriert{% endif %}</p>
   <div class="row">
     <form method="post" action="/admin/mitarbeiter/{{ user.id }}/passwort-reset" data-confirm="Passwort zurücksetzen? Alle Sitzungen werden beendet.">
       <input type="hidden" name="csrf_token" value="{{ csrf }}">
       <button class="btn-danger" type="submit">Passwort zurücksetzen</button>
     </form>
+    {% if keys and user.id != me.id %}
+    <form method="post" action="/admin/mitarbeiter/{{ user.id }}/fido-reset" data-confirm="Alle Sicherheitsschlüssel von {{ user.full_name }} entfernen? (z. B. bei Verlust)">
+      <input type="hidden" name="csrf_token" value="{{ csrf }}">
+      <button class="btn-danger" type="submit">Sicherheitsschlüssel zurücksetzen ({{ keys|length }})</button>
+    </form>
+    {% endif %}
     {% if user.locked_until %}
     <form method="post" action="/admin/mitarbeiter/{{ user.id }}/entsperren">
       <input type="hidden" name="csrf_token" value="{{ csrf }}">

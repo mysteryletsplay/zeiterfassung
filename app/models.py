@@ -21,6 +21,7 @@ from sqlalchemy import (
     ForeignKey,
     Index,
     Integer,
+    LargeBinary,
     Numeric,
     String,
     Table,
@@ -165,8 +166,28 @@ class Holiday(Base):
     name: Mapped[str] = mapped_column(String(100))
 
 
+class WebAuthnCredential(Base):
+    """FIDO2-Sicherheitsschlüssel (z. B. YubiKey) als zweiter Faktor."""
+
+    __tablename__ = "webauthn_credentials"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    credential_id: Mapped[bytes] = mapped_column(LargeBinary, unique=True)
+    public_key: Mapped[bytes] = mapped_column(LargeBinary)
+    sign_count: Mapped[int] = mapped_column(BigInteger, default=0)
+    transports: Mapped[str | None] = mapped_column(String(100))
+    name: Mapped[str] = mapped_column(String(64))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    last_used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
 class AuthSession(Base):
-    """Serverseitige Sitzung. Im Cookie steht nur ein Zufallstoken, hier nur dessen Hash."""
+    """Serverseitige Sitzung. Im Cookie steht nur ein Zufallstoken, hier nur dessen Hash.
+
+    mfa_pending=True: Passwort ist geprüft, der Sicherheitsschlüssel aber noch nicht.
+    Eine solche Sitzung darf nur die 2FA-Seiten aufrufen.
+    """
 
     __tablename__ = "auth_sessions"
 
@@ -177,6 +198,10 @@ class AuthSession(Base):
     last_seen: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     ip: Mapped[str | None] = mapped_column(String(64))
     user_agent: Mapped[str | None] = mapped_column(String(255))
+    mfa_pending: Mapped[bool] = mapped_column(Boolean, default=False)
+    # Laufende WebAuthn-Challenge (base64url), nur kurz gültig
+    challenge: Mapped[str | None] = mapped_column(String(128))
+    challenge_expires: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
 class AuditLog(Base):

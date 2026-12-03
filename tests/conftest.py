@@ -4,6 +4,7 @@ import re
 os.environ.setdefault("DATABASE_URL", "postgresql+psycopg://zeit:devpass@localhost:5432/zeit_test")
 os.environ["COOKIE_SECURE"] = "false"
 os.environ["PUBLIC_ORIGIN"] = ""
+os.environ["REQUIRE_2FA_ROLES"] = ""  # einzelne Tests schalten die Pflicht gezielt ein
 
 from datetime import date, timedelta  # noqa: E402
 
@@ -19,7 +20,7 @@ from app.models import User, WorkSchedule  # noqa: E402
 from app.security import hash_password, login_limiter  # noqa: E402
 
 PASSWORD = "Sicheres-Passwort-123"
-TABLES = ["auth_sessions", "audit_log", "time_events", "work_schedules", "user_approvers",
+TABLES = ["auth_sessions", "webauthn_credentials", "audit_log", "time_events", "work_schedules", "user_approvers",
           "holidays", "users", "departments"]
 
 

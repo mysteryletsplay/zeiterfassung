@@ -88,7 +88,8 @@ def _token_hash(token: str) -> str:
     return hashlib.sha256(token.encode()).hexdigest()
 
 
-def create_session(db: Session, user: User, ip: str | None, user_agent: str | None) -> str:
+def create_session(db: Session, user: User, ip: str | None, user_agent: str | None,
+                   *, mfa_pending: bool = False) -> str:
     token = secrets.token_urlsafe(32)
     now = utcnow()
     db.add(AuthSession(
@@ -99,6 +100,7 @@ def create_session(db: Session, user: User, ip: str | None, user_agent: str | No
         last_seen=now,
         ip=ip,
         user_agent=(user_agent or "")[:255],
+        mfa_pending=mfa_pending,
     ))
     return token
 
@@ -110,8 +112,9 @@ def load_session(db: Session, token: str | None) -> AuthSession | None:
     if sess is None:
         return None
     now = utcnow()
+    max_age = timedelta(minutes=5) if sess.mfa_pending else timedelta(hours=settings.session_max_hours)
     if (now - sess.last_seen > timedelta(minutes=settings.session_idle_minutes)
-            or now - sess.created_at > timedelta(hours=settings.session_max_hours)):
+            or now - sess.created_at > max_age):
         db.delete(sess)
         db.commit()
         return None

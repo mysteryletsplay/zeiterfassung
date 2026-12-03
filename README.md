@@ -15,6 +15,7 @@ Webbasierte Zeiterfassung für den Betrieb auf dem eigenen Server. Mitarbeiter s
 | Verwaltung | Mitarbeiter anlegen/bearbeiten, Einmal-Passwort, Konto entsperren, Arbeitszeitmodelle. |
 | Export | Monatsnachweis je Mitarbeiter als Excel und CSV, Monatsübersicht aller Mitarbeiter als Excel. |
 | Protokoll | Jede Aktion (Login, Stempel, Korrektur, Export, Änderung) im manipulationssicheren Protokoll. |
+| Zwei-Faktor | FIDO2-Sicherheitsschlüssel (YubiKey) – Pflicht für Admins und Vorgesetzte, freiwillig für alle anderen. |
 
 ## Sicherheit
 
@@ -28,6 +29,16 @@ Webbasierte Zeiterfassung für den Betrieb auf dem eigenen Server. Mitarbeiter s
 - Serverseitig gespeichert, im Cookie steht nur ein Zufallstoken (`__Host-`-Cookie, `Secure`, `HttpOnly`, `SameSite=Lax`)
 - Abmeldung nach 60 Min Inaktivität, spätestens nach 12 h
 - Neues Token bei jedem Login, Passwortwechsel beendet alle anderen Sitzungen
+
+**Sicherheitsschlüssel (FIDO2/WebAuthn, z. B. YubiKey)**
+- Nach dem Passwort muss der Schlüssel angetippt werden. Ein gestohlenes Passwort allein reicht dann nicht.
+- Phishing-sicher: Der Schlüssel antwortet nur der echten Adresse (`SITE_HOST`), nicht einer nachgebauten Seite.
+- Pflicht für die Rollen in `REQUIRE_2FA_ROLES` (Standard: Admins und Vorgesetzte). Wer betroffen ist, wird nach dem Login zur Einrichtung geleitet.
+- Mehrere Schlüssel pro Person möglich. **Empfehlung: zwei Schlüssel pro Person** (einer als Ersatz, sicher verwahrt).
+- Erkennung geklonter Schlüssel über den Signaturzähler. Fehlversuche zählen zur Kontosperre.
+- Schlüssel verloren: Admin → Mitarbeiter → „Sicherheitsschlüssel zurücksetzen“. Hat der Admin selbst alle Schlüssel verloren:
+  `docker compose exec app python -m app.cli reset-2fa --username <name>`
+- YubiKey 5 NFC funktioniert auch am Handy (an die Rückseite halten). Voraussetzung ist immer HTTPS mit dem richtigen Servernamen, nicht über die IP-Adresse.
 
 **Angriffe über den Browser**
 - CSRF-Token in jedem Formular plus Origin-Prüfung bei jeder schreibenden Anfrage
@@ -87,6 +98,20 @@ Voraussetzung ist ein Linux-Server, z. B. eine VM mit Ubuntu 24.04 LTS, 2 CPU, 4
 
 6. **Mitarbeiter anlegen:** Admin → Mitarbeiter → „Neuer Mitarbeiter“. Startwerte aus der bisherigen Excel eintragen: Saldo zum Stichtag und Resturlaub. Vorgesetzte zuordnen, mehrere sind möglich.
 
+## E-Mail-Benachrichtigungen (später eintragen)
+
+Ab Phase 2 verschickt das System E-Mails, z. B. „Urlaubsantrag von …“ an die Vorgesetzten, „Urlaub genehmigt“ an den Mitarbeiter und Krankmeldungen an die Vorgesetzten. Die Zugangsdaten des Mailservers werden **von Hand** in die `.env` eingetragen, die Vorlage steht unten in `.env.example`:
+
+| Variable | Beispiel | Bedeutung |
+|---|---|---|
+| `SMTP_HOST` | `mail.firma.local` | Mailserver (z. B. Exchange) |
+| `SMTP_PORT` | `587` | Port, meist 587 (STARTTLS) |
+| `SMTP_STARTTLS` | `true` | Verschlüsselung zum Mailserver |
+| `SMTP_USER` / `SMTP_PASSWORD` | `zeiterfassung@firma.de` | Konto zum Versenden (eigenes Funktionspostfach empfohlen) |
+| `SMTP_FROM` | `Zeiterfassung <zeiterfassung@firma.de>` | Absender |
+
+Danach `docker compose up -d` ausführen. Ist kein `SMTP_HOST` gesetzt, läuft alles ohne E-Mails weiter. Anträge sind dann nur in der Anwendung sichtbar.
+
 ## Backup
 
 ```bash
@@ -116,11 +141,45 @@ pip install -r requirements-dev.txt
 alembic upgrade head
 python -m scripts.demo_data              # Demo-Daten (nur Testsystem!)
 COOKIE_SECURE=false uvicorn app.main:app --reload
-pytest                                   # 47 Tests: Rechenkern, Sicherheit, Rechte, Export
+pytest                                   # 59 Tests: Rechenkern, Sicherheit, FIDO2, Rechte, Export
 ```
 
 ## Fahrplan
 
-- **Phase 2:** Abwesenheiten (Urlaub, Krank, Gleitzeit, Schule, Elternzeit) mit Antrag und Genehmigung per E-Mail. Jeder eingetragene Vorgesetzte kann genehmigen. Urlaubskonto mit Übertrag und Verfall zum 31.03. Krankmeldung informiert die Vorgesetzten. Team-Kalender.
+- **Phase 2 – Abwesenheiten:**
+  - Arten aus der bisherigen Excel: Gleitzeit (g), Krank (k), Urlaub (u), Feiertag (f, automatisch), Elternzeit (e), Schule (s)
+  - Urlaub per Antrag. Genehmigen darf **jeder** eingetragene Vorgesetzte. E-Mail an die Vorgesetzten und die Rückmeldung an den Mitarbeiter laufen über das System.
+  - Krankmeldung braucht **keine Genehmigung**, die Vorgesetzten werden nur informiert. Optional kann ein **Attest bzw. eine AU-Bescheinigung hochgeladen** werden (siehe unten).
+  - Urlaubskonto mit Resturlaub
+  - Team-Kalender
 - **Phase 3:** Korrekturanträge durch Mitarbeiter, Excel-Import der bisherigen Zeitsaldo-Dateien, weitere Auswertungen.
-- **Phase 4:** Anmeldung über Active Directory (LDAP), Zwei-Faktor-Anmeldung für Admins und Vorgesetzte, optional Stempel-Terminal mit RFID.
+- **Phase 4:** optional ein Stempel-Terminal mit RFID.
+- **Zum Schluss:** Anmeldung über Active Directory (siehe unten).
+
+### Attest-Upload (geplant für Phase 2)
+
+Atteste sind Gesundheitsdaten (Art. 9 DSGVO) und werden deshalb besonders geschützt:
+- Nur PDF/JPG/PNG und begrenzte Größe. Dateien werden verschlüsselt gespeichert, nicht im Klartext auf der Platte.
+- Einsehen darf nur, wer es muss (Vorgesetzte bzw. Personalverwaltung, wird festgelegt). Jeder Abruf wird protokolliert.
+- Automatische Löschung nach einer festen Frist, die noch festzulegen ist.
+- Hinweis: Bei gesetzlich Versicherten ruft der Arbeitgeber die AU seit 2023 elektronisch bei der Krankenkasse ab (eAU). Der Upload ist vor allem für Privatversicherte, Kind-krank-Bescheinigungen oder ärztliche Atteste gedacht.
+
+### Noch offene Entscheidungen (als Einstellung vorgesehen)
+
+| Thema | Stand |
+|---|---|
+| Überstunden verfallen zum Jahresende? | **Noch offen.** Wird als Schalter gebaut, Standard: kein Verfall. Ein Verfall sollte im Arbeitsvertrag bzw. in einer Betriebsvereinbarung geregelt sein. |
+| Resturlaub verfällt zum 31.03.? | Vorläufig **ja**, als Einstellung änderbar |
+| Halbe Urlaubstage | Vorläufig **ja**, als Einstellung änderbar |
+| Mailserver | Wird später von Hand eingetragen (siehe „E-Mail-Benachrichtigungen“) |
+
+## Active Directory (zum Schluss)
+
+Geplant ist die Anmeldung mit dem Windows-Passwort über LDAPS gegen das AD, ergänzt um den YubiKey als zweiten Faktor. Vorbereitet ist bereits:
+- Der Benutzername in der Zeiterfassung entspricht dem AD-Anmeldenamen (`sAMAccountName`).
+- Lokale Konten bleiben als Notzugang für Admins erhalten.
+
+Später nötig:
+- Adresse des Domänencontrollers (`ldaps://dc.firma.local`)
+- Ein Dienstkonto mit Leserechten
+- Optional eine AD-Gruppe, deren Mitglieder sich anmelden dürfen

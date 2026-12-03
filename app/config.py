@@ -38,6 +38,10 @@ class Settings:
     # Gesetzliche Pause automatisch abziehen, wenn zu wenig gestempelt wurde
     auto_break_deduction: bool
     company_name: str
+    # FIDO2/WebAuthn: Domain des Servers (z. B. zeit.firma.local). Leer = aus PUBLIC_ORIGIN.
+    webauthn_rp_id: str
+    # Rollen, für die ein Sicherheitsschlüssel Pflicht ist
+    require_2fa_roles: tuple[str, ...]
 
 
 def load_settings() -> Settings:
@@ -56,6 +60,10 @@ def load_settings() -> Settings:
         default_state=os.environ.get("DEFAULT_STATE", "BW"),
         auto_break_deduction=_bool("AUTO_BREAK_DEDUCTION", True),
         company_name=os.environ.get("COMPANY_NAME", "Zeiterfassung"),
+        webauthn_rp_id=os.environ.get("WEBAUTHN_RP_ID", ""),
+        require_2fa_roles=tuple(
+            r.strip() for r in os.environ.get("REQUIRE_2FA_ROLES", "admin,manager").split(",") if r.strip()
+        ),
     )
 
 

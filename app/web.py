@@ -11,6 +11,7 @@ from sqlalchemy.orm import Session
 
 from app.config import settings
 from app.db import get_db
+from app.mfa import has_credentials, requires_2fa
 from app.models import AuthSession, User
 from app.security import COOKIE_NAME, csrf_valid, load_session
 from app.timecalc import fmt_minutes
@@ -52,6 +53,10 @@ class PasswordChangeRequired(Exception):
     pass
 
 
+class MfaSetupRequired(Exception):
+    pass
+
+
 class Forbidden(Exception):
     pass
 
@@ -76,9 +81,10 @@ def client_ip(request: Request) -> str | None:
     return request.client.host if request.client else None
 
 
-def _load(request: Request, db: Session) -> Ctx:
+def _load(request: Request, db: Session, *, pending: bool = False) -> Ctx:
+    """pending=False: nur vollwertige Sitzungen; pending=True: nur Sitzungen, die auf den Schlüssel warten."""
     sess = load_session(db, request.cookies.get(COOKIE_NAME))
-    if sess is None:
+    if sess is None or sess.mfa_pending != pending:
         raise LoginRequired()
     user = db.get(User, sess.user_id)
     if user is None or not user.is_active:
@@ -91,11 +97,24 @@ def current(request: Request, db: Session = Depends(get_db)) -> Ctx:
     ctx = _load(request, db)
     if ctx.user.must_change_password:
         raise PasswordChangeRequired()
+    if requires_2fa(ctx.user) and not has_credentials(db, ctx.user.id):
+        raise MfaSetupRequired()
     return ctx
 
 
 def current_allow_pw_change(request: Request, db: Session = Depends(get_db)) -> Ctx:
     return _load(request, db)
+
+
+def current_allow_mfa_setup(request: Request, db: Session = Depends(get_db)) -> Ctx:
+    ctx = _load(request, db)
+    if ctx.user.must_change_password:
+        raise PasswordChangeRequired()
+    return ctx
+
+
+def pending_mfa(request: Request, db: Session = Depends(get_db)) -> Ctx:
+    return _load(request, db, pending=True)
 
 
 def admin(ctx: Ctx = Depends(current)) -> Ctx:
@@ -110,12 +129,25 @@ async def check_csrf(request: Request, ctx: Ctx) -> None:
         raise CsrfFailed()
 
 
+def check_csrf_header(request: Request, ctx: Ctx) -> None:
+    """Für JSON-Anfragen (FIDO2): Token im Header X-CSRF-Token."""
+    if not csrf_valid(ctx.session, request.headers.get("x-csrf-token")):
+        raise CsrfFailed()
+    if not request.headers.get("content-type", "").startswith("application/json"):
+        raise CsrfFailed()
+
+
 async def csrf_protected(request: Request, ctx: Ctx = Depends(current)) -> Ctx:
     await check_csrf(request, ctx)
     return ctx
 
 
 async def csrf_protected_pw(request: Request, ctx: Ctx = Depends(current_allow_pw_change)) -> Ctx:
+    await check_csrf(request, ctx)
+    return ctx
+
+
+async def csrf_protected_setup(request: Request, ctx: Ctx = Depends(current_allow_mfa_setup)) -> Ctx:
     await check_csrf(request, ctx)
     return ctx
 
@@ -142,4 +174,7 @@ FLASH_MESSAGES = {
     "corr": "Korrektur gespeichert.",
     "void": "Stempel storniert.",
     "unlocked": "Konto entsperrt.",
+    "key_added": "Sicherheitsschlüssel registriert.",
+    "key_removed": "Sicherheitsschlüssel entfernt.",
+    "keys_reset": "Alle Sicherheitsschlüssel des Mitarbeiters wurden entfernt.",
 }

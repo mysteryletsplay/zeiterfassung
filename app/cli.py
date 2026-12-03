@@ -41,6 +41,27 @@ def create_admin(args) -> int:
         return 0
 
 
+def reset_2fa(args) -> int:
+    """Notfall: z. B. Admin hat alle Schlüssel verloren."""
+    from sqlalchemy import delete
+
+    from app.models import WebAuthnCredential
+    from app.security import destroy_all_sessions
+
+    with SessionLocal() as db:
+        u = db.scalar(select(User).where(User.username == args.username.lower()))
+        if u is None:
+            print("Benutzer nicht gefunden.", file=sys.stderr)
+            return 1
+        n = db.execute(delete(WebAuthnCredential).where(WebAuthnCredential.user_id == u.id)).rowcount
+        destroy_all_sessions(db, u.id)
+        write_audit(db, "webauthn_reset", actor_id=None, entity_type="user", entity_id=u.id,
+                    details={"via": "cli", "removed": n})
+        db.commit()
+    print(f"{n} Schlüssel von '{args.username}' entfernt. Beim nächsten Login neu registrieren.")
+    return 0
+
+
 def check_audit(_args) -> int:
     with SessionLocal() as db:
         ok, count, bad = verify_chain(db)
@@ -58,6 +79,9 @@ def main(argv=None) -> int:
     a.add_argument("--last-name", required=True)
     a.add_argument("--personnel-no", required=True)
     a.set_defaults(func=create_admin)
+    r = sub.add_parser("reset-2fa", help="Sicherheitsschlüssel eines Benutzers entfernen (Notfall)")
+    r.add_argument("--username", required=True)
+    r.set_defaults(func=reset_2fa)
     c = sub.add_parser("check-audit", help="Hash-Kette des Protokolls prüfen")
     c.set_defaults(func=check_audit)
     args = p.parse_args(argv)

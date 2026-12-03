@@ -21,7 +21,8 @@
       {% endif %}
     </nav>
     <div class="userbox">
-      <a href="/passwort">{{ me.full_name }}</a>
+      <a href="/sicherheit">{{ me.full_name }}</a>
+      <a href="/passwort" class="small">Passwort</a>
       <form method="post" action="/logout">
         <input type="hidden" name="csrf_token" value="{{ csrf }}">
         <button class="btn-link" type="submit">Abmelden</button>

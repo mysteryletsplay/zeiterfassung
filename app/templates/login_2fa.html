@@ -1,0 +1,20 @@
+{% extends "base.html" %}
+{% block title %}Sicherheitsschlüssel{% endblock %}
+{% block content %}
+<div class="login-wrap">
+  <div class="card login-card">
+    <div class="brand"><span class="brand-dot"></span>{{ company_name }}</div>
+    <h1>Sicherheitsschlüssel</h1>
+    <p class="muted">Hallo {{ pending_user.first_name }}, bitte bestätige die Anmeldung mit deinem Sicherheitsschlüssel (z. B. YubiKey): einstecken bzw. an das Handy halten und berühren.</p>
+    <div id="fido-status" role="status"></div>
+    <button id="fido-login" class="btn-primary stamp-btn" type="button" data-csrf="{{ csrf }}"
+            data-options-url="/login/2fa/optionen" data-submit-url="/login/2fa/pruefen" data-autostart="1">Schlüssel verwenden</button>
+    <form method="post" action="/logout" class="actions">
+      <input type="hidden" name="csrf_token" value="{{ csrf }}">
+      <button class="btn-link" type="submit">Abbrechen</button>
+    </form>
+    <p class="small muted">Schlüssel verloren? Bitte an die Verwaltung wenden.</p>
+  </div>
+</div>
+<script src="/static/js/webauthn.js" defer></script>
+{% endblock %}

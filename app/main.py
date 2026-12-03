@@ -9,8 +9,16 @@ from fastapi.staticfiles import StaticFiles
 from starlette.middleware.base import BaseHTTPMiddleware
 
 from app.config import settings
-from app.routes import admin, auth, export, time_views
-from app.web import BASE_DIR, CsrfFailed, Forbidden, LoginRequired, PasswordChangeRequired, render
+from app.routes import admin, auth, export, security_keys, time_views
+from app.web import (
+    BASE_DIR,
+    CsrfFailed,
+    Forbidden,
+    LoginRequired,
+    MfaSetupRequired,
+    PasswordChangeRequired,
+    render,
+)
 
 SECURITY_HEADERS = {
     "Content-Security-Policy": (
@@ -69,6 +77,10 @@ def create_app() -> FastAPI:
     async def _pw(request: Request, exc):
         return RedirectResponse("/passwort", status_code=303)
 
+    @app.exception_handler(MfaSetupRequired)
+    async def _mfa_setup(request: Request, exc):
+        return RedirectResponse("/sicherheit", status_code=303)
+
     @app.exception_handler(Forbidden)
     async def _forbidden(request: Request, exc):
         return render(request, "error.html", None, status_code=403,
@@ -92,6 +104,7 @@ def create_app() -> FastAPI:
     app.include_router(time_views.router)
     app.include_router(admin.router)
     app.include_router(export.router)
+    app.include_router(security_keys.router)
     return app
 
 

@@ -1,0 +1,52 @@
+{% extends "base.html" %}
+{% block title %}Sicherheit{% endblock %}
+{% block content %}
+<div class="card">
+  <h1>Sicherheitsschlüssel</h1>
+  {% if setup_needed %}
+  <div class="alert alert-error">Für deine Rolle ist ein Sicherheitsschlüssel (z. B. YubiKey) Pflicht. Bitte registriere jetzt einen – am besten gleich zwei (einen als Ersatz).</div>
+  {% elif error %}
+  <div class="alert alert-error">Passwort falsch oder Schlüssel nicht gefunden.</div>
+  {% endif %}
+  <p class="muted">Mit einem Sicherheitsschlüssel bist du auch dann geschützt, wenn jemand dein Passwort kennt. Nach dem Passwort wird bei jeder Anmeldung der Schlüssel abgefragt.
+  {% if not required %}Für dich ist das freiwillig.{% endif %}</p>
+
+  {% if keys %}
+  <table>
+    <thead><tr><th>Name</th><th>Registriert</th><th>Zuletzt benutzt</th><th></th></tr></thead>
+    <tbody>
+    {% for k in keys %}
+      <tr>
+        <td>{{ k.name }}</td>
+        <td>{{ k.created_at.astimezone(tz).strftime('%d.%m.%Y') }}</td>
+        <td>{{ k.last_used_at.astimezone(tz).strftime('%d.%m.%Y %H:%M') if k.last_used_at else '–' }}</td>
+        <td class="right">
+          <button type="button" class="btn-link" data-toggle="rm-{{ k.id }}">Entfernen</button>
+          <form id="rm-{{ k.id }}" class="inline-form hidden" method="post" action="/sicherheit/fido/{{ k.id }}/entfernen" data-confirm="Schlüssel wirklich entfernen?">
+            <input type="hidden" name="csrf_token" value="{{ csrf }}">
+            <input type="password" name="password" placeholder="Dein Passwort" required autocomplete="current-password">
+            <button class="btn-danger" type="submit">OK</button>
+          </form>
+        </td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  {% else %}
+  <p><strong>Noch kein Schlüssel registriert.</strong></p>
+  {% endif %}
+</div>
+
+<div class="card">
+  <h2>Schlüssel hinzufügen</h2>
+  <div class="form-grid">
+    <div><label for="fido-name">Bezeichnung</label><input id="fido-name" maxlength="64" placeholder="z. B. YubiKey blau" value="{{ 'YubiKey ' ~ (keys|length + 1) }}"></div>
+  </div>
+  <div id="fido-status" role="status"></div>
+  <div class="actions">
+    <button id="fido-register" class="btn-primary" type="button" data-csrf="{{ csrf }}"
+            data-options-url="/sicherheit/fido/optionen" data-submit-url="/sicherheit/fido/registrieren">Schlüssel registrieren</button>
+  </div>
+</div>
+<script src="/static/js/webauthn.js" defer></script>
+{% endblock %}

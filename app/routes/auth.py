@@ -3,7 +3,7 @@ from __future__ import annotations
 from datetime import timedelta
 
 from fastapi import APIRouter, Depends, Form, Request
-from fastapi.responses import RedirectResponse
+from fastapi.responses import JSONResponse, RedirectResponse, Response
 from sqlalchemy.orm import Session
 
 from app.audit import write_audit
@@ -12,6 +12,7 @@ from app.db import get_db
 from app.security import (
     COOKIE_NAME,
     create_session,
+    csrf_valid,
     destroy_all_sessions,
     destroy_session,
     find_user_for_login,
@@ -24,7 +25,17 @@ from app.security import (
     utcnow,
     verify_password,
 )
-from app.web import Ctx, client_ip, csrf_protected_pw, current_allow_pw_change, render
+from app.mfa import MfaError, authenticate, authentication_options, has_credentials, parse_json_body
+from app.web import (
+    CsrfFailed,
+    Ctx,
+    check_csrf_header,
+    client_ip,
+    csrf_protected_pw,
+    current_allow_pw_change,
+    pending_mfa,
+    render,
+)
 
 router = APIRouter()
 
@@ -41,8 +52,9 @@ def _set_cookie(resp, token: str) -> None:
 
 @router.get("/login")
 def login_form(request: Request, db: Session = Depends(get_db)):
-    if load_session(db, request.cookies.get(COOKIE_NAME)):
-        return RedirectResponse("/", status_code=303)
+    sess = load_session(db, request.cookies.get(COOKIE_NAME))
+    if sess is not None:
+        return RedirectResponse("/login/2fa" if sess.mfa_pending else "/", status_code=303)
     return render(request, "login.html")
 
 
@@ -76,13 +88,22 @@ def login(
         db.commit()
         return render(request, "login.html", error=GENERIC_FAIL, username=username[:64], status_code=401)
 
-    user.failed_logins = 0
-    user.locked_until = None
     if needs_rehash(user):
         user.password_hash = hash_password(password)
     purge_expired_sessions(db)
     # Altes Cookie (falls vorhanden) ungültig machen -> keine Session-Fixation
     destroy_session(db, request.cookies.get(COOKIE_NAME))
+    if has_credentials(db, user.id):
+        # Passwort stimmt – jetzt noch der Sicherheitsschlüssel
+        token = create_session(db, user, ip, request.headers.get("user-agent"), mfa_pending=True)
+        write_audit(db, "login_password_ok", actor_id=user.id, entity_type="user", entity_id=user.id, ip=ip)
+        db.commit()
+        resp = RedirectResponse("/login/2fa", status_code=303)
+        _set_cookie(resp, token)
+        return resp
+    # Fehlerzähler erst nach VOLLSTÄNDIGER Anmeldung zurücksetzen (sonst endlose 2FA-Versuche möglich)
+    user.failed_logins = 0
+    user.locked_until = None
     token = create_session(db, user, ip, request.headers.get("user-agent"))
     write_audit(db, "login", actor_id=user.id, entity_type="user", entity_id=user.id, ip=ip)
     db.commit()
@@ -92,13 +113,66 @@ def login(
 
 
 @router.post("/logout")
-def logout(request: Request, ctx: Ctx = Depends(csrf_protected_pw)):
-    destroy_session(ctx.db, request.cookies.get(COOKIE_NAME))
-    write_audit(ctx.db, "logout", actor_id=ctx.user.id, entity_type="user", entity_id=ctx.user.id,
-                ip=client_ip(request))
-    ctx.db.commit()
+async def logout(request: Request, db: Session = Depends(get_db)):
+    token = request.cookies.get(COOKIE_NAME)
+    sess = load_session(db, token)
+    if sess is not None:
+        form = await request.form()
+        if not csrf_valid(sess, form.get("csrf_token")):
+            raise CsrfFailed()
+        destroy_session(db, token)
+        write_audit(db, "logout", actor_id=sess.user_id, entity_type="user", entity_id=sess.user_id,
+                    ip=client_ip(request))
+        db.commit()
     resp = RedirectResponse("/login", status_code=303)
     resp.delete_cookie(COOKIE_NAME, path="/", secure=settings.cookie_secure, httponly=True, samesite="lax")
+    return resp
+
+
+# ------------------------------------------------------------------ 2. Faktor beim Login
+
+@router.get("/login/2fa")
+def login_2fa(request: Request, ctx: Ctx = Depends(pending_mfa)):
+    return render(request, "login_2fa.html", None, csrf=ctx.csrf, pending_user=ctx.user)
+
+
+@router.post("/login/2fa/optionen")
+def login_2fa_options(request: Request, ctx: Ctx = Depends(pending_mfa)):
+    check_csrf_header(request, ctx)
+    options = authentication_options(ctx.db, request, ctx.session, ctx.user)
+    ctx.db.commit()
+    return Response(options, media_type="application/json")
+
+
+@router.post("/login/2fa/pruefen")
+async def login_2fa_verify(request: Request, ctx: Ctx = Depends(pending_mfa)):
+    check_csrf_header(request, ctx)
+    db, user, ip = ctx.db, ctx.user, client_ip(request)
+    now = utcnow()
+    try:
+        if user.locked_until and user.locked_until > now:
+            raise MfaError("Konto vorübergehend gesperrt")
+        cred = authenticate(db, request, ctx.session, user, parse_json_body(await request.body()))
+    except MfaError as e:
+        user.failed_logins += 1
+        if user.failed_logins >= settings.login_max_failures:
+            user.locked_until = now + timedelta(minutes=settings.login_lock_minutes)
+            user.failed_logins = 0
+            destroy_session(db, request.cookies.get(COOKIE_NAME))
+            write_audit(db, "account_locked", actor_id=None, entity_type="user", entity_id=user.id, ip=ip)
+        write_audit(db, "login_2fa_failed", actor_id=user.id, entity_type="user", entity_id=user.id, ip=ip,
+                    details={"reason": str(e)})
+        db.commit()
+        return JSONResponse({"error": str(e)}, status_code=400)
+
+    user.failed_logins, user.locked_until = 0, None
+    destroy_session(db, request.cookies.get(COOKIE_NAME))
+    token = create_session(db, user, ip, request.headers.get("user-agent"))
+    write_audit(db, "login", actor_id=user.id, entity_type="user", entity_id=user.id, ip=ip,
+                details={"mfa": "webauthn", "key": cred.name})
+    db.commit()
+    resp = JSONResponse({"redirect": "/passwort" if user.must_change_password else "/"})
+    _set_cookie(resp, token)
     return resp
 
 

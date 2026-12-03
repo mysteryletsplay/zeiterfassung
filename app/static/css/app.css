@@ -26,7 +26,7 @@ h2 { font-size: 1.1rem; margin: 0 0 .75rem; }
 .small { font-size: .85rem; }
 .right { text-align: right; }
 .nowrap { white-space: nowrap; }
-.hidden { display: none; }
+.hidden { display: none !important; }
 
 /* Layout */
 .topbar { background: var(--card); border-bottom: 1px solid var(--line); }

@@ -41,6 +41,15 @@ services:
       DEFAULT_STATE: BW
       AUTO_BREAK_DEDUCTION: ${AUTO_BREAK_DEDUCTION:-true}
       SESSION_IDLE_MINUTES: ${SESSION_IDLE_MINUTES:-60}
+      REQUIRE_2FA_ROLES: ${REQUIRE_2FA_ROLES-admin,manager}
+      WEBAUTHN_RP_ID: ${SITE_HOST}
+      # E-Mail (ab Phase 2) – Werte in .env eintragen
+      SMTP_HOST: ${SMTP_HOST:-}
+      SMTP_PORT: ${SMTP_PORT:-587}
+      SMTP_STARTTLS: ${SMTP_STARTTLS:-true}
+      SMTP_USER: ${SMTP_USER:-}
+      SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+      SMTP_FROM: ${SMTP_FROM:-}
     networks: [backend, frontend]
     read_only: true
     tmpfs: [/tmp]

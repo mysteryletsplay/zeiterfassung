@@ -6,11 +6,12 @@ from decimal import Decimal, InvalidOperation
 
 from fastapi import APIRouter, Depends, Request
 from fastapi.responses import RedirectResponse
-from sqlalchemy import func, select
+from sqlalchemy import delete, func, select
 from sqlalchemy.exc import IntegrityError
 
 from app.audit import verify_chain, write_audit
-from app.models import ROLES, AuditLog, Department, User, WorkSchedule
+from app.mfa import credentials_of
+from app.models import ROLES, AuditLog, Department, User, WebAuthnCredential, WorkSchedule
 from app.security import destroy_all_sessions, generate_initial_password, hash_password
 from app.services import balance, local_today
 from app.timecalc import fmt_minutes
@@ -239,7 +240,7 @@ def user_edit_form(request: Request, user_id: int, ctx: Ctx = Depends(admin)):
         "opening_vacation_days": str(u.opening_vacation_days).replace(".", ","),
         "is_active": u.is_active,
     }
-    return render(request, "admin/user_form.html", ctx,
+    return render(request, "admin/user_form.html", ctx, keys=credentials_of(ctx.db, u.id),
                   **_form_context(ctx, user=u, v=v, approver_ids={a.id for a in u.approvers}))
 
 
@@ -305,6 +306,21 @@ def password_reset(request: Request, user_id: int, ctx: Ctx = Depends(admin_csrf
                 ip=client_ip(request))
     ctx.db.commit()
     return render(request, "admin/password_shown.html", ctx, target=u, password=initial, created=False)
+
+
+@router.post("/mitarbeiter/{user_id}/fido-reset")
+def fido_reset(request: Request, user_id: int, ctx: Ctx = Depends(admin_csrf)):
+    """Schlüssel verloren: alle Schlüssel entfernen, Sitzungen beenden. Bei Pflicht-Rollen
+    muss beim nächsten Login sofort ein neuer Schlüssel registriert werden."""
+    u = _load_target(ctx, user_id)
+    if u.id == ctx.user.id:
+        raise Forbidden()  # eigene Schlüssel nur über /sicherheit bzw. CLI
+    n = ctx.db.execute(delete(WebAuthnCredential).where(WebAuthnCredential.user_id == u.id)).rowcount
+    destroy_all_sessions(ctx.db, u.id)
+    write_audit(ctx.db, "webauthn_reset", actor_id=ctx.user.id, entity_type="user", entity_id=u.id,
+                ip=client_ip(request), details={"removed": n})
+    ctx.db.commit()
+    return RedirectResponse(f"/admin/mitarbeiter/{u.id}?ok=keys_reset", status_code=303)
 
 
 @router.post("/mitarbeiter/{user_id}/entsperren")
