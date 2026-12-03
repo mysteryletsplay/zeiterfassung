@@ -1,0 +1,3 @@
+# Caddy erzeugt eine eigene interne Zertifizierungsstelle.
+# Deren Stammzertifikat per Gruppenrichtlinie (AD) an alle PCs verteilen, siehe README.
+tls internal

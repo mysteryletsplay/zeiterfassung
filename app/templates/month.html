@@ -1,0 +1,58 @@
+{% extends "base.html" %}
+{% block title %}{{ MONTHS[month-1] }} {{ year }}{% endblock %}
+{% block content %}
+{% set base = '/monat' if target.id == me.id else '/mitarbeiter/' ~ target.id ~ '/monat' %}
+<div class="card">
+  <div class="row spread">
+    <div>
+      <h1>{{ MONTHS[month-1] }} {{ year }}</h1>
+      <div class="muted">{{ target.full_name }} · Pers.-Nr. {{ target.personnel_no }}</div>
+    </div>
+    <div class="row">
+      {% if others %}
+      <form method="get" action="/monat/wechseln" class="inline-form">
+        <select name="u" aria-label="Mitarbeiter wählen" id="user-select">
+          {% for u in others %}<option value="{{ u.id }}" {{ 'selected' if u.id == target.id }}>{{ u.last_name }}, {{ u.first_name }}</option>{% endfor %}
+        </select>
+        <input type="hidden" name="jahr" value="{{ year }}"><input type="hidden" name="monat" value="{{ month }}">
+        <button type="submit">Anzeigen</button>
+      </form>
+      {% endif %}
+      <a class="btn" href="{{ base }}?jahr={{ prev_m.year }}&amp;monat={{ prev_m.month }}">‹ Vormonat</a>
+      <a class="btn" href="{{ base }}?jahr={{ next_m.year }}&amp;monat={{ next_m.month }}">Folgemonat ›</a>
+      <a class="btn" href="/export/mitarbeiter/{{ target.id }}/monat.xlsx?jahr={{ year }}&amp;monat={{ month }}">Excel</a>
+      <a class="btn" href="/export/mitarbeiter/{{ target.id }}/monat.csv?jahr={{ year }}&amp;monat={{ month }}">CSV</a>
+      {% if me.is_admin %}<a class="btn" href="/export/monatsuebersicht.xlsx?jahr={{ year }}&amp;monat={{ month }}">Übersicht alle</a>{% endif %}
+    </div>
+  </div>
+
+  <div class="grid grid-3 kpis">
+    <div><div class="kpi-label">Übertrag Vormonat</div><div class="kpi">{{ balance_start|hm_signed }}</div></div>
+    <div><div class="kpi-label">Ist / Soll Monat</div><div class="kpi">{{ sum_net|hm }} / {{ sum_target|hm }}</div></div>
+    <div><div class="kpi-label">{{ 'Saldo (Stand gestern)' if next_m > today else 'Saldo Monatsende' }}</div><div class="kpi {{ 'pos' if balance_end > 0 else ('neg' if balance_end < 0) }}">{{ balance_end|hm_signed }}</div></div>
+  </div>
+</div>
+
+<div class="card table-wrap">
+  <table>
+    <thead><tr><th>Datum</th><th>Arbeitszeiten</th><th class="num">Pause</th><th class="num">Abzug</th><th class="num">Ist</th><th class="num">Soll</th><th class="num">Diff.</th><th>Hinweise</th></tr></thead>
+    <tbody>
+    {% for r in days %}
+      <tr class="{{ 'today' if r.day == today }} {{ 'weekend' if r.day.weekday() >= 5 }} {{ 'holiday' if r.holiday }}">
+        <td class="nowrap"><a href="/mitarbeiter/{{ target.id }}/tag/{{ r.day.isoformat() }}">{{ WEEKDAYS[r.day.weekday()] }} {{ r.day.strftime('%d.%m.') }}</a></td>
+        <td class="small">{% for s in r.segments if s.kind == 'work' %}{{ s.start|clock }}–{% if s.running %}…{% else %}{{ s.end|clock }}{% endif %}{% if not loop.last %}, {% endif %}{% endfor %}</td>
+        <td class="num">{{ r.break_minutes|hm if r.work_minutes else '' }}</td>
+        <td class="num">{{ r.deduction_minutes|hm if r.deduction_minutes else '' }}</td>
+        <td class="num">{{ r.net_minutes|hm if r.work_minutes else '' }}</td>
+        <td class="num">{{ r.target_minutes|hm if r.target_minutes else '' }}</td>
+        <td class="num {{ 'pos' if r.diff_minutes > 0 else ('neg' if r.diff_minutes < 0) }}">{{ r.diff_minutes|hm_signed if (r.day < today and r.diff_minutes) else '' }}</td>
+        <td class="small">{% if r.holiday %}<span class="badge badge-holiday">{{ r.holiday }}</span>{% endif %}
+          {% if r.warnings %}<ul class="warn-list">{% for w in r.warnings %}<li>{{ w }}</li>{% endfor %}</ul>{% endif %}</td>
+      </tr>
+    {% endfor %}
+    </tbody>
+    <tfoot><tr><td colspan="4">Summe</td><td class="num">{{ sum_net|hm }}</td><td class="num">{{ sum_target|hm }}</td><td class="num">{{ sum_diff|hm_signed }}</td><td></td></tr></tfoot>
+  </table>
+  {% if can_correct %}<p class="small muted">Zum Korrigieren auf ein Datum klicken.</p>{% endif %}
+</div>
+{% endblock %}

@@ -1,0 +1,38 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}{{ company_name }}{% endblock %} · Zeiterfassung</title>
+  <link rel="stylesheet" href="/static/css/app.css">
+  <script src="/static/js/app.js" defer></script>
+</head>
+<body>
+{% if me %}
+<header class="topbar">
+  <div class="topbar-inner">
+    <a class="brand" href="/"><span class="brand-dot"></span>{{ company_name }}</a>
+    <nav class="nav">
+      <a href="/" class="{{ 'active' if request.url.path == '/' }}">Stempeln</a>
+      <a href="/monat" class="{{ 'active' if request.url.path.endswith('/monat') }}">Monat</a>
+      {% if me.is_admin %}
+      <a href="/admin/mitarbeiter" class="{{ 'active' if request.url.path.startswith('/admin/mitarbeiter') }}">Mitarbeiter</a>
+      <a href="/admin/protokoll" class="{{ 'active' if request.url.path.startswith('/admin/protokoll') }}">Protokoll</a>
+      {% endif %}
+    </nav>
+    <div class="userbox">
+      <a href="/passwort">{{ me.full_name }}</a>
+      <form method="post" action="/logout">
+        <input type="hidden" name="csrf_token" value="{{ csrf }}">
+        <button class="btn-link" type="submit">Abmelden</button>
+      </form>
+    </div>
+  </div>
+</header>
+{% endif %}
+<main>
+  {% if flash %}<div class="alert alert-ok">{{ flash }}</div>{% endif %}
+  {% block content %}{% endblock %}
+</main>
+</body>
+</html>

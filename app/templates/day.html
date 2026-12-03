@@ -1,0 +1,68 @@
+{% extends "base.html" %}
+{% block title %}{{ day|date_de }}{% endblock %}
+{% block content %}
+<div class="card">
+  <div class="row spread">
+    <div>
+      <h1>{{ day|date_de }}</h1>
+      <div class="muted">{{ target.full_name }}{% if result.holiday %} · <span class="badge badge-holiday">{{ result.holiday }}</span>{% endif %}</div>
+    </div>
+    <a class="btn" href="{{ '/monat' if target.id == me.id else '/mitarbeiter/' ~ target.id ~ '/monat' }}?jahr={{ day.year }}&amp;monat={{ day.month }}">Zum Monat</a>
+  </div>
+  {% include "_timeline.html" %}
+  <div class="grid grid-3 kpis">
+    <div><div class="kpi-label">Ist (nach Pausenabzug)</div><div class="kpi">{{ result.net_minutes|hm }}</div></div>
+    <div><div class="kpi-label">Pause / Abzug</div><div class="kpi">{{ result.break_minutes|hm }} / {{ result.deduction_minutes|hm }}</div></div>
+    <div><div class="kpi-label">Soll / Differenz</div><div class="kpi">{{ result.target_minutes|hm }} / {{ result.diff_minutes|hm_signed }}</div></div>
+  </div>
+  {% if result.warnings %}<ul class="warn-list">{% for w in result.warnings %}<li>{{ w }}</li>{% endfor %}</ul>{% endif %}
+</div>
+
+{% if errors %}<div class="alert alert-error"><ul>{% for e in errors %}<li>{{ e }}</li>{% endfor %}</ul></div>{% endif %}
+
+<div class="card table-wrap">
+  <h2>Stempel</h2>
+  {% if events %}
+  <table>
+    <thead><tr><th>Zeit</th><th>Art</th><th>Quelle</th><th>Bemerkung</th>{% if can_correct %}<th></th>{% endif %}</tr></thead>
+    <tbody>
+    {% for e in events %}
+      <tr class="{{ 'voided' if e.voided_at }}">
+        <td class="nowrap">{{ e.ts|clock }}</td>
+        <td>{{ labels[e.kind] }}</td>
+        <td class="small">{{ {'web': 'Web', 'terminal': 'Terminal', 'correction': 'Korrektur', 'import': 'Import'}[e.source] }}
+          {% if e.source == 'correction' %}<br><span class="muted">von {{ names.get(e.created_by_id, '?') }}</span>{% endif %}</td>
+        <td class="small">{{ e.note or '' }}
+          {% if e.voided_at %}<br><span class="muted">Storniert von {{ names.get(e.voided_by_id, '?') }}: {{ e.void_reason }}</span>{% endif %}</td>
+        {% if can_correct %}<td class="right">
+          {% if not e.voided_at %}
+          <button type="button" class="btn-link" data-toggle="void-{{ e.id }}">Stornieren</button>
+          <form id="void-{{ e.id }}" class="inline-form hidden" method="post" action="/mitarbeiter/{{ target.id }}/tag/{{ day.isoformat() }}/storno/{{ e.id }}" data-confirm="Stempel wirklich stornieren?">
+            <input type="hidden" name="csrf_token" value="{{ csrf }}">
+            <input name="grund" placeholder="Grund (Pflicht)" required minlength="3" maxlength="500">
+            <button class="btn-danger" type="submit">OK</button>
+          </form>
+          {% endif %}
+        </td>{% endif %}
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  {% else %}<p class="muted">Keine Stempel an diesem Tag.</p>{% endif %}
+</div>
+
+{% if can_correct %}
+<div class="card">
+  <h2>Stempel nachtragen</h2>
+  <form method="post" action="/mitarbeiter/{{ target.id }}/tag/{{ day.isoformat() }}/korrektur" class="form-grid">
+    <input type="hidden" name="csrf_token" value="{{ csrf }}">
+    <div><label for="kind">Art</label>
+      <select id="kind" name="kind">{% for k, l in labels.items() %}<option value="{{ k }}">{{ l }}</option>{% endfor %}</select></div>
+    <div><label for="uhrzeit">Uhrzeit</label><input id="uhrzeit" name="uhrzeit" type="time" required></div>
+    <div class="full"><label for="grund">Grund (wird protokolliert)</label><input id="grund" name="grund" required minlength="3" maxlength="500" placeholder="z. B. Gehen vergessen, laut Rücksprache 16:30"></div>
+    <div><button class="btn-primary" type="submit">Nachtragen</button></div>
+  </form>
+  <p class="small muted">Korrekturen werden nie überschrieben: der ursprüngliche Stempel bleibt sichtbar, jede Änderung steht im Protokoll.</p>
+</div>
+{% endif %}
+{% endblock %}

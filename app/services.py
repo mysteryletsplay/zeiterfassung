@@ -1,0 +1,203 @@
+"""Fachlogik mit Datenbankzugriff: Stempeln, Auswertungen, Salden, Korrekturen."""
+from __future__ import annotations
+
+from dataclasses import dataclass
+from datetime import date, datetime, time, timedelta, timezone
+
+from sqlalchemy import or_, select
+from sqlalchemy.orm import Session
+
+from app.audit import write_audit
+from app.config import settings
+from app.holidays import public_holidays
+from app.models import Holiday, TimeEvent, User, user_approvers
+from app.timecalc import DayResult, Event, build_day, compute_days
+
+TZ = settings.timezone
+
+# Welcher Stempel ist im jeweiligen Zustand erlaubt?
+ALLOWED_NEXT = {
+    "off": ("in",),
+    "working": ("break_start", "out"),
+    "break": ("break_end", "out"),
+}
+KIND_LABELS = {
+    "in": "Kommen",
+    "break_start": "Pause Start",
+    "break_end": "Pause Ende",
+    "out": "Gehen",
+}
+
+
+class StampError(Exception):
+    pass
+
+
+def now_utc() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+def local_today(now: datetime | None = None) -> date:
+    return (now or now_utc()).astimezone(TZ).date()
+
+
+def day_bounds_utc(start: date, end: date) -> tuple[datetime, datetime]:
+    a = datetime.combine(start, time.min, TZ).astimezone(timezone.utc)
+    b = datetime.combine(end + timedelta(days=1), time.min, TZ).astimezone(timezone.utc)
+    return a, b
+
+
+def load_events(db: Session, user_id: int, start: date, end: date, *, include_voided=False) -> list[TimeEvent]:
+    a, b = day_bounds_utc(start, end)
+    q = select(TimeEvent).where(TimeEvent.user_id == user_id, TimeEvent.ts >= a, TimeEvent.ts < b)
+    if not include_voided:
+        q = q.where(TimeEvent.voided_at.is_(None))
+    return list(db.scalars(q.order_by(TimeEvent.ts, TimeEvent.id)))
+
+
+def to_calc(events: list[TimeEvent]) -> list[Event]:
+    return [Event(e.kind, e.ts, e.id) for e in events if e.voided_at is None]
+
+
+def holidays_for(db: Session, state: str, start: date, end: date) -> dict[date, str]:
+    days: dict[date, str] = {}
+    for y in range(start.year, end.year + 1):
+        days.update(public_holidays(state, y))
+    # zusätzliche betriebliche Tage aus der Datenbank
+    for h in db.scalars(select(Holiday).where(Holiday.state == state, Holiday.day.between(start, end))):
+        days[h.day] = h.name
+    return days
+
+
+def day_results(db: Session, user: User, start: date, end: date, now: datetime | None = None) -> list[DayResult]:
+    now = now or now_utc()
+    events = to_calc(load_events(db, user.id, start - timedelta(days=1), end))
+    return compute_days(
+        start, end, events,
+        schedules=user.schedules,
+        holidays=holidays_for(db, user.state, start, end),
+        tz=TZ,
+        entry_date=user.entry_date,
+        exit_date=user.exit_date,
+        now=now,
+        auto_break=settings.auto_break_deduction,
+    )
+
+
+@dataclass
+class Balance:
+    until: date
+    minutes: int  # Saldo inkl. Startwert bis einschließlich 'until'
+
+
+def balance(db: Session, user: User, until: date, now: datetime | None = None) -> Balance:
+    """Saldo bis 'until' – höchstens bis gestern: der laufende Tag und die Zukunft zählen nicht."""
+    now = now or now_utc()
+    until = min(until, local_today(now) - timedelta(days=1))
+    start = max(user.balance_start_date, user.entry_date)
+    if until < start:
+        return Balance(until, user.opening_balance_minutes)
+    results = day_results(db, user, start, until, now)
+    return Balance(until, user.opening_balance_minutes + sum(r.diff_minutes for r in results))
+
+
+def today_result(db: Session, user: User, now: datetime | None = None) -> DayResult:
+    now = now or now_utc()
+    today = local_today(now)
+    return day_results(db, user, today, today, now)[0]
+
+
+def current_status(db: Session, user: User, now: datetime | None = None) -> str:
+    now = now or now_utc()
+    today = local_today(now)
+    events = to_calc(load_events(db, user.id, today, today))
+    if not events:
+        return "off"
+    return build_day(events, tz=TZ, now=now).status
+
+
+def stamp(db: Session, user: User, kind: str, *, ip: str | None, source: str = "web") -> TimeEvent:
+    """Stempelt mit Serverzeit. Prüft, ob der Stempel im aktuellen Zustand erlaubt ist."""
+    if kind not in KIND_LABELS:
+        raise StampError("Unbekannte Stempelart")
+    if not user.is_active:
+        raise StampError("Konto ist deaktiviert")
+    now = now_utc()
+    today = local_today(now)
+    if today < user.entry_date or (user.exit_date and today > user.exit_date):
+        raise StampError("Außerhalb des Beschäftigungszeitraums")
+    # Sperrt die Zeile des Benutzers -> Doppelklick / zwei Tabs erzeugen keine Doppelstempel
+    db.execute(select(User.id).where(User.id == user.id).with_for_update())
+    status = current_status(db, user, now)
+    if kind not in ALLOWED_NEXT[status]:
+        raise StampError(f"'{KIND_LABELS[kind]}' ist gerade nicht möglich")
+    ev = TimeEvent(user_id=user.id, kind=kind, ts=now, source=source, created_by_id=user.id)
+    db.add(ev)
+    db.flush()
+    write_audit(db, "stamp", actor_id=user.id, entity_type="time_event", entity_id=ev.id, ip=ip,
+                details={"kind": kind, "ts": now.isoformat(), "source": source})
+    return ev
+
+
+def add_correction(
+    db: Session, *, actor: User, target: User, kind: str, local_dt: datetime, reason: str, ip: str | None
+) -> TimeEvent:
+    if kind not in KIND_LABELS:
+        raise StampError("Unbekannte Stempelart")
+    reason = (reason or "").strip()
+    if len(reason) < 3:
+        raise StampError("Bitte einen Grund angeben")
+    ts = local_dt.replace(tzinfo=TZ).astimezone(timezone.utc)
+    if ts > now_utc() + timedelta(minutes=1):
+        raise StampError("Stempel in der Zukunft sind nicht erlaubt")
+    ev = TimeEvent(user_id=target.id, kind=kind, ts=ts, source="correction", note=reason[:500],
+                   created_by_id=actor.id)
+    db.add(ev)
+    db.flush()
+    write_audit(db, "correction_add", actor_id=actor.id, entity_type="time_event", entity_id=ev.id,
+                ip=ip, details={"user_id": target.id, "kind": kind, "ts": ts.isoformat(), "reason": reason})
+    return ev
+
+
+def void_event(db: Session, *, actor: User, event: TimeEvent, reason: str, ip: str | None) -> None:
+    reason = (reason or "").strip()
+    if len(reason) < 3:
+        raise StampError("Bitte einen Grund angeben")
+    if event.voided_at is not None:
+        raise StampError("Stempel ist bereits storniert")
+    event.voided_at = now_utc()
+    event.voided_by_id = actor.id
+    event.void_reason = reason[:500]
+    write_audit(db, "correction_void", actor_id=actor.id, entity_type="time_event", entity_id=event.id,
+                ip=ip, details={"user_id": event.user_id, "kind": event.kind, "ts": event.ts.isoformat(),
+                                "reason": reason})
+
+
+# ---------------------------------------------------------------- Berechtigungen
+
+def team_of(db: Session, manager: User) -> list[User]:
+    """Mitarbeiter, für die 'manager' als Vorgesetzter eingetragen ist."""
+    q = (select(User).join(user_approvers, user_approvers.c.user_id == User.id)
+         .where(user_approvers.c.approver_id == manager.id).order_by(User.last_name, User.first_name))
+    return list(db.scalars(q))
+
+
+def can_view(db: Session, viewer: User, target: User) -> bool:
+    if viewer.id == target.id or viewer.is_admin:
+        return True
+    return any(a.id == viewer.id for a in target.approvers)
+
+
+def visible_users(db: Session, viewer: User) -> list[User]:
+    if viewer.is_admin:
+        return list(db.scalars(select(User).order_by(User.last_name, User.first_name)))
+    users = {u.id: u for u in team_of(db, viewer)}
+    users[viewer.id] = viewer
+    return sorted(users.values(), key=lambda u: (u.last_name, u.first_name))
+
+
+def search_users(db: Session, term: str) -> list[User]:
+    like = f"%{term.strip()}%"
+    return list(db.scalars(select(User).where(or_(
+        User.first_name.ilike(like), User.last_name.ilike(like), User.personnel_no.ilike(like)
+    )).order_by(User.last_name)))

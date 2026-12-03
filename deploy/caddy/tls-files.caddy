@@ -1,0 +1,2 @@
+# Zertifikat der firmeneigenen CA (z. B. Active Directory Zertifikatsdienste)
+tls /certs/cert.pem /certs/key.pem

@@ -1,0 +1,68 @@
+"""Kommandozeile für die Ersteinrichtung.
+
+  python -m app.cli create-admin --username admin --email it@firma.de \
+      --first-name Max --last-name Muster --personnel-no 1
+"""
+from __future__ import annotations
+
+import argparse
+import sys
+from datetime import date
+
+from sqlalchemy import select
+
+from app.audit import verify_chain, write_audit
+from app.db import SessionLocal
+from app.models import User, WorkSchedule
+from app.security import generate_initial_password, hash_password
+
+
+def create_admin(args) -> int:
+    with SessionLocal() as db:
+        if db.scalar(select(User).where((User.username == args.username.lower())
+                                        | (User.email == args.email.lower()))):
+            print("Benutzer existiert bereits.", file=sys.stderr)
+            return 1
+        pw = generate_initial_password()
+        today = date.today()
+        u = User(
+            username=args.username.lower(), email=args.email.lower(), first_name=args.first_name,
+            last_name=args.last_name, personnel_no=args.personnel_no, role="admin",
+            entry_date=today, balance_start_date=today, password_hash=hash_password(pw),
+            must_change_password=True,
+        )
+        u.schedules = [WorkSchedule(valid_from=today)]
+        db.add(u)
+        db.flush()
+        write_audit(db, "user_create", actor_id=None, entity_type="user", entity_id=u.id,
+                    details={"via": "cli", "role": "admin", "username": u.username})
+        db.commit()
+        print(f"Admin '{u.username}' angelegt. Einmal-Passwort (wird nur jetzt angezeigt): {pw}")
+        return 0
+
+
+def check_audit(_args) -> int:
+    with SessionLocal() as db:
+        ok, count, bad = verify_chain(db)
+    print(f"{'OK' if ok else 'FEHLER'}: {count} Einträge geprüft" + ("" if ok else f", Bruch bei #{bad}"))
+    return 0 if ok else 2
+
+
+def main(argv=None) -> int:
+    p = argparse.ArgumentParser(prog="python -m app.cli")
+    sub = p.add_subparsers(dest="cmd", required=True)
+    a = sub.add_parser("create-admin", help="Ersten Administrator anlegen")
+    a.add_argument("--username", required=True)
+    a.add_argument("--email", required=True)
+    a.add_argument("--first-name", required=True)
+    a.add_argument("--last-name", required=True)
+    a.add_argument("--personnel-no", required=True)
+    a.set_defaults(func=create_admin)
+    c = sub.add_parser("check-audit", help="Hash-Kette des Protokolls prüfen")
+    c.set_defaults(func=check_audit)
+    args = p.parse_args(argv)
+    return args.func(args)
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

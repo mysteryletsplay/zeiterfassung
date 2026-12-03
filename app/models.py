@@ -1,0 +1,196 @@
+"""Datenmodell.
+
+Grundsätze:
+- Stempelzeiten setzt ausschließlich der Server (UTC, timestamptz).
+- Nichts wird gelöscht: falsche Stempel werden "storniert" (voided_*) und
+  bleiben mit Grund und Bearbeiter sichtbar. Jede Änderung landet zusätzlich
+  im hash-verketteten Audit-Log.
+"""
+from __future__ import annotations
+
+from datetime import date, datetime
+from decimal import Decimal
+
+from sqlalchemy import (
+    BigInteger,
+    Boolean,
+    CheckConstraint,
+    Column,
+    Date,
+    DateTime,
+    ForeignKey,
+    Index,
+    Integer,
+    Numeric,
+    String,
+    Table,
+    Text,
+    UniqueConstraint,
+    func,
+)
+from sqlalchemy.dialects.postgresql import JSONB
+from sqlalchemy.orm import Mapped, mapped_column, relationship
+
+from app.db import Base
+
+ROLES = ("employee", "manager", "admin")
+EVENT_KINDS = ("in", "break_start", "break_end", "out")
+EVENT_SOURCES = ("web", "terminal", "correction", "import")
+
+user_approvers = Table(
+    "user_approvers",
+    Base.metadata,
+    Column("user_id", ForeignKey("users.id", ondelete="CASCADE"), primary_key=True),
+    Column("approver_id", ForeignKey("users.id", ondelete="CASCADE"), primary_key=True),
+    CheckConstraint("user_id <> approver_id", name="ck_approver_not_self"),
+)
+
+
+class Department(Base):
+    __tablename__ = "departments"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    name: Mapped[str] = mapped_column(String(120), unique=True)
+
+
+class User(Base):
+    __tablename__ = "users"
+    __table_args__ = (
+        CheckConstraint(f"role IN {ROLES}", name="ck_users_role"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    personnel_no: Mapped[str] = mapped_column(String(32), unique=True)
+    first_name: Mapped[str] = mapped_column(String(100))
+    last_name: Mapped[str] = mapped_column(String(100))
+    email: Mapped[str] = mapped_column(String(254), unique=True)
+    # Login-Name (später identisch mit dem AD-sAMAccountName)
+    username: Mapped[str] = mapped_column(String(64), unique=True)
+    password_hash: Mapped[str | None] = mapped_column(String(255))
+    role: Mapped[str] = mapped_column(String(16), default="employee")
+    department_id: Mapped[int | None] = mapped_column(ForeignKey("departments.id"))
+    state: Mapped[str] = mapped_column(String(2), default="BW")
+    entry_date: Mapped[date] = mapped_column(Date)
+    exit_date: Mapped[date | None] = mapped_column(Date)
+    is_active: Mapped[bool] = mapped_column(Boolean, default=True)
+
+    vacation_days_per_year: Mapped[Decimal] = mapped_column(Numeric(4, 1), default=Decimal("30"))
+    # Startwerte bei Übernahme aus Excel
+    balance_start_date: Mapped[date] = mapped_column(Date)
+    opening_balance_minutes: Mapped[int] = mapped_column(Integer, default=0)
+    opening_vacation_days: Mapped[Decimal] = mapped_column(Numeric(4, 1), default=Decimal("0"))
+
+    failed_logins: Mapped[int] = mapped_column(Integer, default=0)
+    locked_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    must_change_password: Mapped[bool] = mapped_column(Boolean, default=True)
+    password_changed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+    department: Mapped[Department | None] = relationship()
+    approvers: Mapped[list["User"]] = relationship(
+        secondary=user_approvers,
+        primaryjoin=id == user_approvers.c.user_id,
+        secondaryjoin=id == user_approvers.c.approver_id,
+        order_by="User.last_name",
+    )
+    schedules: Mapped[list["WorkSchedule"]] = relationship(
+        back_populates="user", order_by="WorkSchedule.valid_from", cascade="all, delete-orphan"
+    )
+
+    @property
+    def full_name(self) -> str:
+        return f"{self.first_name} {self.last_name}"
+
+    @property
+    def is_admin(self) -> bool:
+        return self.role == "admin"
+
+
+class WorkSchedule(Base):
+    """Arbeitszeitmodell: Sollminuten je Wochentag, gültig ab Datum."""
+
+    __tablename__ = "work_schedules"
+    __table_args__ = (UniqueConstraint("user_id", "valid_from"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    valid_from: Mapped[date] = mapped_column(Date)
+    mon: Mapped[int] = mapped_column(Integer, default=480)
+    tue: Mapped[int] = mapped_column(Integer, default=480)
+    wed: Mapped[int] = mapped_column(Integer, default=480)
+    thu: Mapped[int] = mapped_column(Integer, default=480)
+    fri: Mapped[int] = mapped_column(Integer, default=480)
+    sat: Mapped[int] = mapped_column(Integer, default=0)
+    sun: Mapped[int] = mapped_column(Integer, default=0)
+
+    user: Mapped[User] = relationship(back_populates="schedules")
+
+    def minutes_for_weekday(self, weekday: int) -> int:
+        return (self.mon, self.tue, self.wed, self.thu, self.fri, self.sat, self.sun)[weekday]
+
+    @property
+    def weekly_minutes(self) -> int:
+        return sum(self.minutes_for_weekday(i) for i in range(7))
+
+
+class TimeEvent(Base):
+    """Ein Stempel (Kommen, Pause Start/Ende, Gehen)."""
+
+    __tablename__ = "time_events"
+    __table_args__ = (
+        CheckConstraint(f"kind IN {EVENT_KINDS}", name="ck_events_kind"),
+        CheckConstraint(f"source IN {EVENT_SOURCES}", name="ck_events_source"),
+        Index("ix_events_user_ts", "user_id", "ts"),
+    )
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"))
+    kind: Mapped[str] = mapped_column(String(16))
+    ts: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    source: Mapped[str] = mapped_column(String(16), default="web")
+    note: Mapped[str | None] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    created_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"))
+    voided_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    voided_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"))
+    void_reason: Mapped[str | None] = mapped_column(Text)
+
+
+class Holiday(Base):
+    __tablename__ = "holidays"
+    __table_args__ = (UniqueConstraint("state", "day"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    state: Mapped[str] = mapped_column(String(2))
+    day: Mapped[date] = mapped_column(Date)
+    name: Mapped[str] = mapped_column(String(100))
+
+
+class AuthSession(Base):
+    """Serverseitige Sitzung. Im Cookie steht nur ein Zufallstoken, hier nur dessen Hash."""
+
+    __tablename__ = "auth_sessions"
+
+    token_hash: Mapped[str] = mapped_column(String(64), primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    csrf_token: Mapped[str] = mapped_column(String(64))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    last_seen: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    ip: Mapped[str | None] = mapped_column(String(64))
+    user_agent: Mapped[str | None] = mapped_column(String(255))
+
+
+class AuditLog(Base):
+    """Manipulationssicheres Protokoll: jeder Eintrag enthält den Hash des vorherigen."""
+
+    __tablename__ = "audit_log"
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    ts: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    actor_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"))
+    action: Mapped[str] = mapped_column(String(64))
+    entity_type: Mapped[str | None] = mapped_column(String(64))
+    entity_id: Mapped[str | None] = mapped_column(String(64))
+    ip: Mapped[str | None] = mapped_column(String(64))
+    details: Mapped[dict] = mapped_column(JSONB, default=dict)
+    prev_hash: Mapped[str] = mapped_column(String(64))
+    hash: Mapped[str] = mapped_column(String(64), unique=True)

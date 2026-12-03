@@ -1,0 +1,117 @@
+{% extends "base.html" %}
+{% block title %}Stempeln{% endblock %}
+{% block content %}
+<div id="dashboard" class="grid grid-2">
+  <section class="card">
+    <div class="row spread">
+      <h2>Hallo {{ me.first_name }}</h2>
+      {% if status == 'working' %}<span class="badge badge-working">Bei der Arbeit</span>
+      {% elif status == 'break' %}<span class="badge badge-break">In Pause</span>
+      {% else %}<span class="badge badge-off">Nicht eingestempelt</span>{% endif %}
+    </div>
+    <div class="clock" id="clock" data-tz="{{ tz.key }}">--:--:--</div>
+    <div class="muted">{{ today|date_de }}{% if today_r.holiday %} · <span class="badge badge-holiday">{{ today_r.holiday }}</span>{% endif %}</div>
+
+    {% if error %}<div class="alert alert-error">Dieser Stempel ist gerade nicht möglich. Die Seite zeigt jetzt den aktuellen Stand.</div>{% endif %}
+
+    <div class="stamp-buttons">
+      {% for kind in allowed %}
+      <form method="post" action="/stempeln">
+        <input type="hidden" name="csrf_token" value="{{ csrf }}">
+        <input type="hidden" name="kind" value="{{ kind }}">
+        <button class="stamp-btn stamp-{{ kind }}" type="submit">{{ labels[kind] }}</button>
+      </form>
+      {% endfor %}
+    </div>
+
+    <div class="card-section">
+      {% set result = today_r %}
+      {% include "_timeline.html" %}
+    </div>
+
+    <div class="grid grid-3 kpis">
+      <div>
+        <div class="kpi-label">Heute gearbeitet</div>
+        <div class="kpi" id="worked-today" data-running="{{ '1' if status == 'working' else '0' }}"
+             data-base-seconds="{{ today_r.segments | selectattr('kind', 'equalto', 'work') | map(attribute='seconds') | sum }}">{{ today_r.net_minutes|hm }}</div>
+      </div>
+      <div>
+        <div class="kpi-label">Pause heute</div>
+        <div class="kpi">{{ break_today|hm }}</div>
+      </div>
+      <div>
+        <div class="kpi-label">Soll heute</div>
+        <div class="kpi">{{ today_r.target_minutes|hm }}</div>
+      </div>
+    </div>
+    {% if today_r.warnings %}<ul class="warn-list">{% for w in today_r.warnings %}<li>{{ w }}</li>{% endfor %}</ul>{% endif %}
+
+    {% if today_r.segments %}
+    <table class="small">
+      <thead><tr><th>Abschnitt</th><th>Von</th><th>Bis</th><th class="num">Dauer</th></tr></thead>
+      <tbody>
+      {% for s in today_r.segments %}
+        <tr><td>{{ 'Arbeit' if s.kind == 'work' else 'Pause' }}</td><td>{{ s.start|clock }}</td>
+            <td>{% if s.running %}<span class="muted">läuft</span>{% else %}{{ s.end|clock }}{% endif %}</td>
+            <td class="num">{{ (s.seconds // 60)|hm }}</td></tr>
+      {% endfor %}
+      </tbody>
+    </table>
+    {% endif %}
+  </section>
+
+  <div>
+    <section class="card">
+      <h2>Zeitkonto</h2>
+      <div class="grid grid-2">
+        <div>
+          <div class="kpi-label">Überstunden-Saldo (Stand gestern)</div>
+          <div class="kpi {{ 'pos' if balance_yesterday > 0 else ('neg' if balance_yesterday < 0) }}">{{ balance_yesterday|hm_signed }}</div>
+        </div>
+        <div>
+          {% if remaining_today > 0 %}
+          <div class="kpi-label">Heute noch bis Soll</div>
+          <div class="kpi">{{ remaining_today|hm }}</div>
+          {% else %}
+          <div class="kpi-label">Heute über Soll</div>
+          <div class="kpi pos">{{ (-remaining_today)|hm_signed }}</div>
+          {% endif %}
+        </div>
+      </div>
+    </section>
+
+    <section class="card">
+      <div class="row spread"><h2>Diese Woche</h2><span class="muted small">{{ week_net|hm }} von {{ week_target|hm }} h</span></div>
+      <table class="small">
+        <thead><tr><th>Tag</th><th class="num">Ist</th><th class="num">Soll</th><th class="num">Diff.</th></tr></thead>
+        <tbody>
+        {% for r in week %}
+          <tr class="{{ 'today' if r.day == today }} {{ 'weekend' if r.day.weekday() >= 5 }} {{ 'holiday' if r.holiday }}">
+            <td><a href="/mitarbeiter/{{ me.id }}/tag/{{ r.day.isoformat() }}">{{ WEEKDAYS[r.day.weekday()] }} {{ r.day.strftime('%d.%m.') }}</a>
+              {% if r.holiday %}<span class="badge badge-holiday">{{ r.holiday }}</span>{% endif %}
+              {% if r.warnings and r.day != today %}<span class="badge badge-warn">!</span>{% endif %}</td>
+            <td class="num">{{ r.net_minutes|hm }}</td>
+            <td class="num">{{ r.target_minutes|hm }}</td>
+            <td class="num {{ 'pos' if r.diff_minutes > 0 else ('neg' if r.diff_minutes < 0) }}">{{ r.diff_minutes|hm_signed if (r.day < today or (r.day == today and status == 'off' and r.work_minutes)) else '' }}</td>
+          </tr>
+        {% endfor %}
+        </tbody>
+      </table>
+    </section>
+
+    {% if team %}
+    <section class="card">
+      <h2>Mein Team heute</h2>
+      <ul class="team-list">
+        {% for t in team %}
+        <li><a href="/mitarbeiter/{{ t.user.id }}/monat">{{ t.user.full_name }}</a>
+          {% if t.status == 'working' %}<span class="badge badge-working">da</span>
+          {% elif t.status == 'break' %}<span class="badge badge-break">Pause</span>
+          {% else %}<span class="badge badge-off">nicht da</span>{% endif %}</li>
+        {% endfor %}
+      </ul>
+    </section>
+    {% endif %}
+  </div>
+</div>
+{% endblock %}

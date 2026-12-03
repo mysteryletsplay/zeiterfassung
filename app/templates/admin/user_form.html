@@ -1,0 +1,121 @@
+{% extends "base.html" %}
+{% block title %}{{ user.full_name if user else 'Neuer Mitarbeiter' }}{% endblock %}
+{% block content %}
+<div class="card">
+  <div class="row spread">
+    <h1>{{ user.full_name if user else 'Neuer Mitarbeiter' }}</h1>
+    {% if user %}<a class="btn" href="/mitarbeiter/{{ user.id }}/monat">Zeiten ansehen</a>{% endif %}
+  </div>
+  {% if errors %}<div class="alert alert-error"><ul>{% for e in errors %}<li>{{ e }}</li>{% endfor %}</ul></div>{% endif %}
+
+  <form method="post" action="{{ '/admin/mitarbeiter/' ~ user.id if user else '/admin/mitarbeiter/neu' }}">
+    <input type="hidden" name="csrf_token" value="{{ csrf }}">
+    <fieldset>
+      <legend>Person</legend>
+      <div class="form-grid">
+        <div><label for="first_name">Vorname</label><input id="first_name" name="first_name" value="{{ v.first_name or '' }}" required maxlength="100"></div>
+        <div><label for="last_name">Nachname</label><input id="last_name" name="last_name" value="{{ v.last_name or '' }}" required maxlength="100"></div>
+        <div><label for="personnel_no">Personalnummer</label><input id="personnel_no" name="personnel_no" value="{{ v.personnel_no or '' }}" required maxlength="32"></div>
+        <div><label for="email">Dienstliche E-Mail</label><input id="email" name="email" type="email" value="{{ v.email or '' }}" required maxlength="254"></div>
+        <div><label for="username">Benutzername (wie im AD)</label><input id="username" name="username" value="{{ v.username or '' }}" required maxlength="64" autocomplete="off"></div>
+        <div><label for="department">Abteilung</label>
+          <input id="department" name="department" list="departments" value="{{ v.department or '' }}" maxlength="120">
+          <datalist id="departments">{% for d in departments %}<option value="{{ d.name }}">{% endfor %}</datalist></div>
+      </div>
+    </fieldset>
+
+    <fieldset>
+      <legend>Rolle &amp; Vorgesetzte</legend>
+      <div class="form-grid">
+        <div><label for="role">Rolle</label>
+          <select id="role" name="role">{% for k, l in roles.items() %}<option value="{{ k }}" {{ 'selected' if v.role == k }}>{{ l }}</option>{% endfor %}</select>
+          <p class="small muted">Vorgesetzte sehen ihr Team und können Korrekturen machen. Administratoren sehen alles.</p></div>
+        <div><label for="approvers">Vorgesetzte (mehrere möglich, Strg/Cmd + Klick)</label>
+          <select id="approvers" name="approvers" multiple>
+            {% for c in candidates if (not user or c.id != user.id) and c.role in ('manager', 'admin') %}
+              <option value="{{ c.id }}" {{ 'selected' if c.id in approver_ids }}>{{ c.last_name }}, {{ c.first_name }}</option>
+            {% endfor %}
+          </select>
+          <p class="small muted">Jeder eingetragene Vorgesetzte darf genehmigen.</p></div>
+      </div>
+    </fieldset>
+
+    <fieldset>
+      <legend>Beschäftigung &amp; Startwerte</legend>
+      <div class="form-grid">
+        <div><label for="entry_date">Eintrittsdatum</label><input id="entry_date" name="entry_date" type="date" value="{{ v.entry_date or '' }}" required></div>
+        <div><label for="exit_date">Austrittsdatum (optional)</label><input id="exit_date" name="exit_date" type="date" value="{{ v.exit_date or '' }}"></div>
+        <div><label for="vacation_days_per_year">Urlaubstage pro Jahr</label><input id="vacation_days_per_year" name="vacation_days_per_year" value="{{ v.vacation_days_per_year or '' }}" inputmode="decimal"></div>
+        <div><label for="balance_start_date">Saldo zählt ab</label><input id="balance_start_date" name="balance_start_date" type="date" value="{{ v.balance_start_date or '' }}" required></div>
+        <div><label for="opening_balance">Start-Saldo Überstunden (H:MM, z. B. 12:30 oder -3:15)</label><input id="opening_balance" name="opening_balance" value="{{ v.opening_balance or '0:00' }}"></div>
+        <div><label for="opening_vacation_days">Resturlaub zum Start (Tage)</label><input id="opening_vacation_days" name="opening_vacation_days" value="{{ v.opening_vacation_days or '0' }}" inputmode="decimal"></div>
+        {% if user %}
+        <div><label><input type="checkbox" name="is_active" {{ 'checked' if v.is_active }}> Konto aktiv</label></div>
+        {% endif %}
+      </div>
+    </fieldset>
+
+    {% if not user %}
+    <fieldset>
+      <legend>Arbeitszeitmodell (Soll je Wochentag, H:MM)</legend>
+      <div class="sched-grid">
+        {% for k in day_keys %}
+          <div><label for="s_{{ k }}">{{ WEEKDAYS[loop.index0] }}</label><input id="s_{{ k }}" name="s_{{ k }}" value="{{ v['s_' ~ k] or '0:00' }}"></div>
+        {% endfor %}
+      </div>
+    </fieldset>
+    {% endif %}
+
+    <div class="actions">
+      <button class="btn-primary" type="submit">{{ 'Speichern' if user else 'Anlegen' }}</button>
+      <a class="btn" href="/admin/mitarbeiter">Abbrechen</a>
+    </div>
+  </form>
+</div>
+
+{% if user %}
+<div class="card">
+  <h2>Arbeitszeitmodelle</h2>
+  <table class="small">
+    <thead><tr><th>Gültig ab</th>{% for d in WEEKDAYS %}<th class="num">{{ d }}</th>{% endfor %}<th class="num">Woche</th></tr></thead>
+    <tbody>
+    {% for s in user.schedules %}
+      <tr><td>{{ s.valid_from.strftime('%d.%m.%Y') }}</td>
+        {% for i in range(7) %}<td class="num">{{ s.minutes_for_weekday(i)|hm }}</td>{% endfor %}
+        <td class="num">{{ s.weekly_minutes|hm }}</td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  <form method="post" action="/admin/mitarbeiter/{{ user.id }}/arbeitszeit">
+    <input type="hidden" name="csrf_token" value="{{ csrf }}">
+    <p class="small muted">Neues Modell ab Datum (z. B. Wechsel auf Teilzeit). Frühere Zeiträume bleiben unverändert.</p>
+    <div class="sched-grid">
+      <div><label for="valid_from">Gültig ab</label><input id="valid_from" name="valid_from" type="date" required></div>
+    </div>
+    <div class="sched-grid">
+      {% set last = user.schedules[-1] if user.schedules else none %}
+      {% for k in day_keys %}
+        <div><label for="n_{{ k }}">{{ WEEKDAYS[loop.index0] }}</label><input id="n_{{ k }}" name="s_{{ k }}" value="{{ (last.minutes_for_weekday(loop.index0) if last else 0)|hm }}"></div>
+      {% endfor %}
+    </div>
+    <div class="actions"><button type="submit">Modell hinzufügen</button></div>
+  </form>
+</div>
+
+<div class="card">
+  <h2>Zugang</h2>
+  <div class="row">
+    <form method="post" action="/admin/mitarbeiter/{{ user.id }}/passwort-reset" data-confirm="Passwort zurücksetzen? Alle Sitzungen werden beendet.">
+      <input type="hidden" name="csrf_token" value="{{ csrf }}">
+      <button class="btn-danger" type="submit">Passwort zurücksetzen</button>
+    </form>
+    {% if user.locked_until %}
+    <form method="post" action="/admin/mitarbeiter/{{ user.id }}/entsperren">
+      <input type="hidden" name="csrf_token" value="{{ csrf }}">
+      <button type="submit">Sperre aufheben</button>
+    </form>
+    {% endif %}
+  </div>
+</div>
+{% endif %}
+{% endblock %}

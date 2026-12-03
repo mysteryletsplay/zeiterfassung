@@ -1,0 +1,30 @@
+{% extends "base.html" %}
+{% block title %}Mitarbeiter{% endblock %}
+{% block content %}
+<div class="card table-wrap">
+  <div class="row spread">
+    <h1>Mitarbeiter</h1>
+    <a class="btn btn-primary" href="/admin/mitarbeiter/neu">+ Neuer Mitarbeiter</a>
+  </div>
+  <table>
+    <thead><tr><th>Name</th><th>Pers.-Nr.</th><th>Abteilung</th><th>Rolle</th><th>Vorgesetzte</th><th class="num">Saldo</th><th>Status</th><th></th></tr></thead>
+    <tbody>
+    {% for row in rows %}{% set u = row.user %}
+      <tr>
+        <td><a href="/admin/mitarbeiter/{{ u.id }}">{{ u.last_name }}, {{ u.first_name }}</a><br><span class="small muted">{{ u.username }}</span></td>
+        <td>{{ u.personnel_no }}</td>
+        <td>{{ u.department.name if u.department else '' }}</td>
+        <td>{{ roles[u.role] }}</td>
+        <td class="small">{{ u.approvers | map(attribute='full_name') | join(', ') }}</td>
+        <td class="num {{ 'pos' if row.balance and row.balance > 0 else ('neg' if row.balance and row.balance < 0) }}">{{ row.balance|hm_signed if row.balance is not none else '' }}</td>
+        <td>{% if not u.is_active %}<span class="badge badge-off">inaktiv</span>
+            {% elif u.locked_until %}<span class="badge badge-warn">gesperrt?</span>
+            {% elif u.must_change_password %}<span class="badge">Erst-Login offen</span>
+            {% else %}<span class="badge badge-working">aktiv</span>{% endif %}</td>
+        <td class="nowrap"><a href="/mitarbeiter/{{ u.id }}/monat">Zeiten</a></td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% endblock %}

@@ -1,0 +1,25 @@
+{
+	admin off
+	servers {
+		protocols h1 h2
+	}
+}
+
+{$SITE_ADDRESS} {
+	import /etc/caddy/tls-{$TLS_MODE}.caddy
+
+	request_body {
+		max_size 1MB
+	}
+	encode gzip
+	header {
+		-Server
+		Strict-Transport-Security "max-age=31536000"
+	}
+	reverse_proxy app:8000
+}
+
+# HTTP nur zur Weiterleitung auf HTTPS
+http://{$SITE_HOST} {
+	redir https://{host}{uri} permanent
+}

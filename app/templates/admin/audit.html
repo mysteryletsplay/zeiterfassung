@@ -1,0 +1,31 @@
+{% extends "base.html" %}
+{% block title %}Protokoll{% endblock %}
+{% block content %}
+<div class="card">
+  <h1>Protokoll</h1>
+  {% if chain_ok %}
+    <div class="alert alert-ok">Integritätsprüfung bestanden: {{ chain_count }} Einträge, Hash-Kette lückenlos.</div>
+  {% else %}
+    <div class="alert alert-error"><strong>Achtung:</strong> Die Hash-Kette ist ab Eintrag #{{ chain_bad }} unterbrochen. Das Protokoll wurde außerhalb der Anwendung verändert.</div>
+  {% endif %}
+  <p class="small muted">Letzte 300 Einträge. Einträge können weder geändert noch gelöscht werden.</p>
+</div>
+<div class="card table-wrap">
+  <table class="small">
+    <thead><tr><th>#</th><th>Zeitpunkt</th><th>Wer</th><th>Aktion</th><th>Objekt</th><th>Details</th><th>IP</th></tr></thead>
+    <tbody>
+    {% for e in entries %}
+      <tr>
+        <td>{{ e.id }}</td>
+        <td class="nowrap">{{ e.ts.astimezone(tz).strftime('%d.%m.%Y %H:%M:%S') }}</td>
+        <td>{{ names.get(e.actor_id, '–') if e.actor_id else '–' }}</td>
+        <td>{{ e.action }}</td>
+        <td>{% if e.entity_type == 'user' and e.entity_id %}{{ names.get(e.entity_id|int, e.entity_id) }}{% else %}{{ e.entity_type or '' }} {{ e.entity_id or '' }}{% endif %}</td>
+        <td><code>{{ e.details | tojson }}</code></td>
+        <td>{{ e.ip or '' }}</td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% endblock %}

@@ -1,0 +1,12 @@
+{# Tagesbalken 06:00–20:00 als SVG (keine Inline-Styles nötig) #}
+{% set start_h = 6 %}{% set span_min = 14 * 60 %}
+<svg class="timeline-svg" viewBox="0 0 {{ span_min }} 14" preserveAspectRatio="none" width="100%" height="14" role="img" aria-label="Tagesverlauf">
+  <rect x="0" y="0" width="{{ span_min }}" height="14" rx="7" fill="#eef1f4"></rect>
+  {% for s in result.segments %}
+    {% set a = (s.start.astimezone(tz).hour * 60 + s.start.astimezone(tz).minute) - start_h * 60 %}
+    {% set b = (s.end.astimezone(tz).hour * 60 + s.end.astimezone(tz).minute) - start_h * 60 %}
+    {% set a = [0, [a, span_min]|min]|max %}{% set b = [0, [b, span_min]|min]|max %}
+    {% if b > a %}<rect x="{{ a }}" y="0" width="{{ b - a }}" height="14" fill="{{ '#1f6f5c' if s.kind == 'work' else '#e6b566' }}"></rect>{% endif %}
+  {% endfor %}
+</svg>
+<div class="row spread small muted"><span>06:00</span><span>13:00</span><span>20:00</span></div>

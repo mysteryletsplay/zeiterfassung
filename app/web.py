@@ -1,0 +1,145 @@
+"""Gemeinsame Web-Bausteine: Templates, Login-Abhängigkeiten, CSRF, Hilfsfunktionen."""
+from __future__ import annotations
+
+from dataclasses import dataclass
+from datetime import date
+from pathlib import Path
+
+from fastapi import Depends, Request
+from fastapi.templating import Jinja2Templates
+from sqlalchemy.orm import Session
+
+from app.config import settings
+from app.db import get_db
+from app.models import AuthSession, User
+from app.security import COOKIE_NAME, csrf_valid, load_session
+from app.timecalc import fmt_minutes
+
+BASE_DIR = Path(__file__).parent
+templates = Jinja2Templates(directory=str(BASE_DIR / "templates"))
+
+WEEKDAYS = ["Mo", "Di", "Mi", "Do", "Fr", "Sa", "So"]
+MONTHS = ["Januar", "Februar", "März", "April", "Mai", "Juni", "Juli", "August",
+          "September", "Oktober", "November", "Dezember"]
+
+
+def _hm(minutes) -> str:
+    return fmt_minutes(minutes or 0)
+
+
+def _hm_signed(minutes) -> str:
+    return fmt_minutes(minutes or 0, signed=True)
+
+
+def _clock(dt) -> str:
+    return dt.astimezone(settings.timezone).strftime("%H:%M") if dt else ""
+
+
+def _date_de(d: date) -> str:
+    return f"{WEEKDAYS[d.weekday()]}, {d.day:02d}.{d.month:02d}.{d.year}"
+
+
+templates.env.filters.update(hm=_hm, hm_signed=_hm_signed, clock=_clock, date_de=_date_de)
+templates.env.globals.update(company_name=settings.company_name, MONTHS=MONTHS, WEEKDAYS=WEEKDAYS,
+                             tz=settings.timezone)
+
+
+class LoginRequired(Exception):
+    pass
+
+
+class PasswordChangeRequired(Exception):
+    pass
+
+
+class Forbidden(Exception):
+    pass
+
+
+class CsrfFailed(Exception):
+    pass
+
+
+@dataclass
+class Ctx:
+    user: User
+    session: AuthSession
+    db: Session
+
+    @property
+    def csrf(self) -> str:
+        return self.session.csrf_token
+
+
+def client_ip(request: Request) -> str | None:
+    # Hinter Caddy: uvicorn --proxy-headers --forwarded-allow-ips setzt request.client korrekt
+    return request.client.host if request.client else None
+
+
+def _load(request: Request, db: Session) -> Ctx:
+    sess = load_session(db, request.cookies.get(COOKIE_NAME))
+    if sess is None:
+        raise LoginRequired()
+    user = db.get(User, sess.user_id)
+    if user is None or not user.is_active:
+        raise LoginRequired()
+    request.state.user = user
+    return Ctx(user=user, session=sess, db=db)
+
+
+def current(request: Request, db: Session = Depends(get_db)) -> Ctx:
+    ctx = _load(request, db)
+    if ctx.user.must_change_password:
+        raise PasswordChangeRequired()
+    return ctx
+
+
+def current_allow_pw_change(request: Request, db: Session = Depends(get_db)) -> Ctx:
+    return _load(request, db)
+
+
+def admin(ctx: Ctx = Depends(current)) -> Ctx:
+    if not ctx.user.is_admin:
+        raise Forbidden()
+    return ctx
+
+
+async def check_csrf(request: Request, ctx: Ctx) -> None:
+    form = await request.form()
+    if not csrf_valid(ctx.session, form.get("csrf_token")):
+        raise CsrfFailed()
+
+
+async def csrf_protected(request: Request, ctx: Ctx = Depends(current)) -> Ctx:
+    await check_csrf(request, ctx)
+    return ctx
+
+
+async def csrf_protected_pw(request: Request, ctx: Ctx = Depends(current_allow_pw_change)) -> Ctx:
+    await check_csrf(request, ctx)
+    return ctx
+
+
+async def admin_csrf(request: Request, ctx: Ctx = Depends(admin)) -> Ctx:
+    await check_csrf(request, ctx)
+    return ctx
+
+
+def render(request: Request, name: str, ctx: Ctx | None = None, status_code: int = 200, **kw):
+    data = {"request": request, "me": ctx.user if ctx else None, "csrf": ctx.csrf if ctx else None}
+    flash = request.query_params.get("ok")
+    if flash in FLASH_MESSAGES:
+        data["flash"] = FLASH_MESSAGES[flash]
+    data.update(kw)
+    return templates.TemplateResponse(request, name, data, status_code=status_code)
+
+
+# Feste Meldungen über ?ok=<key> (keine frei übergebbaren Texte -> kein Content-Spoofing)
+FLASH_MESSAGES = {
+    "stamped": "Gestempelt.",
+    "saved": "Gespeichert.",
+    "pw": "Passwort geändert.",
+    "corr": "Korrektur gespeichert.",
+    "void": "Stempel storniert.",
+    "unlocked": "Konto entsperrt.",
+}
